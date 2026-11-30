@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import EmpresasUsuarioDialog from '../components/EmpresasUsuarioDialog';
 import { supabase } from '../services/supabase';
 import { Users, UserPlus, Shield, Eye, Edit, Trash, Lock, Trash2, Check, User } from 'lucide-react';
 
@@ -12,6 +13,8 @@ export default function UsuariosAdmin() {
     const [novaSenha, setNovaSenha] = useState('');
     const [novoRole, setNovoRole] = useState('user');
     const [modalCriar, setModalCriar] = useState(false);
+    const [usuarioEmpresas, setUsuarioEmpresas] = useState(null);
+    const [avisoEmpresas, setAvisoEmpresas] = useState('');
 
     const [usuarioEdicaoPermissao, setUsuarioEdicaoPermissao] = useState(null);
     const [permissoesLocais, setPermissoesLocais] = useState([]);
@@ -128,6 +131,7 @@ export default function UsuariosAdmin() {
         setNovoEmail('');
         setNovaSenha('');
         setModalCriar(false);
+        if (userId) setUsuarioEmpresas({ id: userId, nome: novoNome, email: novoEmail });
         carregarUsuarios();
         setLoading(false);
     };
@@ -229,6 +233,8 @@ export default function UsuariosAdmin() {
                 </button>
             </div>
 
+            {avisoEmpresas && <p role="status" className="text-sm text-emerald-800">{avisoEmpresas}</p>}
+
             <div className="bg-white p-6 rounded-xl border shadow-sm space-y-4">
                 <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
@@ -239,6 +245,7 @@ export default function UsuariosAdmin() {
                                 <th className="p-3">Perfil Geral (Role)</th>
                                 <th className="p-3">Status</th>
                                 <th className="p-3 text-center">Permissões Específicas</th>
+                                <th className="p-3 text-center">Empresas</th>
                                 <th className="p-3 text-center">Ações</th>
                             </tr>
                         </thead>
@@ -275,6 +282,14 @@ export default function UsuariosAdmin() {
                                         </button>
                                     </td>
                                     <td className="p-3 text-center">
+                                        <button type="button" onClick={() => {
+                                            setAvisoEmpresas('');
+                                            setUsuarioEmpresas(u);
+                                        }} className="font-bold text-primary hover:underline">
+                                            Gerenciar acesso
+                                        </button>
+                                    </td>
+                                    <td className="p-3 text-center">
                                         {u.email !== 'admin@cppro.com' && (
                                             <button onClick={() => handleExcluirUsuario(u)} className="text-red-600 hover:text-red-800 font-bold p-1 rounded hover:bg-red-50">
                                                 <Trash2 size={16} />
@@ -287,6 +302,13 @@ export default function UsuariosAdmin() {
                     </table>
                 </div>
             </div>
+
+            {usuarioEmpresas && (
+                <EmpresasUsuarioDialog key={usuarioEmpresas.id} usuario={usuarioEmpresas} fechar={salvou => {
+                    if (salvou) setAvisoEmpresas('Acesso às empresas atualizado.');
+                    setUsuarioEmpresas(null);
+                }} />
+            )}
 
             {/* MODAL NOVO USUÁRIO */}
             {modalCriar && (

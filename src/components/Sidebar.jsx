@@ -1,14 +1,16 @@
 import { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { supabase } from '../services/supabase';
+import { useEmpresa } from '../contexts/empresaContext';
 import { 
   LayoutDashboard, Wallet, ArrowLeftRight, FileText, 
   CheckSquare, Calculator, Settings, Crown, LogOut, ChevronLeft, 
-  ChevronRight, ShieldAlert, Users, CircleDollarSign 
+  ChevronRight, ShieldAlert, Users, CircleDollarSign, Building2
 } from 'lucide-react';
 
 export default function Sidebar() {
   const location = useLocation();
+  const { status, empresas, empresa, trocarEmpresa } = useEmpresa();
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(false);
   const [userRole, setUserRole] = useState('user');
@@ -67,6 +69,7 @@ export default function Sidebar() {
     { path: '/movimento-caixa', label: 'Movimento Caixa', icon: CircleDollarSign, moduloId: 'movimento_caixa', roles: ['admin', 'gestor'] },
     { path: '/despesas', label: 'Despesas', icon: Wallet, moduloId: 'despesas_listagem', roles: ['admin', 'gestor', 'user'] },
     { path: '/conciliacao', label: 'Conciliação Bancária', icon: ArrowLeftRight, moduloId: 'conciliacao', roles: ['admin', 'gestor'] },
+    { path: '/empresas', label: 'Empresas', icon: Building2, principal: true },
     { path: '/usuarios', label: 'Gestão de Usuários', icon: Users, moduloId: 'usuarios', roles: ['admin'] },
     { path: '/relatorios', label: 'Relatórios Gerenciais', icon: FileText, moduloId: 'relatorios_gerenciais', roles: ['admin', 'gestor'] },
     { path: '/tarefas', label: 'Tarefas', icon: CheckSquare, moduloId: 'tarefas', roles: ['admin', 'gestor', 'user'] },
@@ -95,8 +98,30 @@ export default function Sidebar() {
           )}
         </div>
 
+        {status === 'ativo' && empresas.length > 0 && (
+          <div className="mb-4 px-1">
+            {collapsed ? (
+              <button type="button" title={empresa?.nome_fantasia ?? 'Selecionar empresa'}
+                aria-label="Abrir seletor de empresa" onClick={() => setCollapsed(false)}
+                className="flex w-full justify-center rounded-lg border border-blue-800 p-2">
+                <Building2 size={18} />
+              </button>
+            ) : (
+              <label className="block space-y-1 text-xs font-semibold text-blue-100">
+                Empresa ativa
+                <select value={empresa?.id ?? ''} onChange={e => trocarEmpresa(e.target.value)}
+                  className="block w-full rounded-lg border border-blue-700 bg-[#00264d] p-2 text-white">
+                  {!empresa && <option value="" disabled>Selecione uma empresa</option>}
+                  {empresas.map(item => <option key={item.id} value={item.id}>{item.nome_fantasia}</option>)}
+                </select>
+              </label>
+            )}
+          </div>
+        )}
+
         <nav className="space-y-1">
           {menuItems.map((item) => {
+            if (item.principal && userEmail !== 'admin@cppro.com') return null;
             const isAdmin = userEmail === 'admin@cppro.com' || userRole === 'admin';
             
             // Se não for admin, valida tanto o papel quanto a matriz granular

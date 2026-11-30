@@ -1,8 +1,12 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../../services/supabase';
+import { useEmpresa } from '../../contexts/empresaContext';
+import { formatarCnpj } from '../../services/identificacaoEmpresa';
 import { Banknote, Printer, RotateCcw, User, Clock, FileCheck } from 'lucide-react';
 
 export default function RetiradasTab() {
+  const { empresa } = useEmpresa();
+  const identificacao = empresa?.nome_fantasia ?? 'CP PRO';
   const [responsavelNome, setResponsavelNome] = useState('');
   const [dataHoraAtual, setDataHoraAtual] = useState('');
   const [valor, setValor] = useState('');
@@ -203,7 +207,8 @@ export default function RetiradasTab() {
 
           <div className="w-[280px] bg-white p-5 shadow-md border border-dashed border-gray-300 font-mono text-[11px] text-gray-900 leading-tight space-y-2 select-none">
             <div className="text-center border-b border-dashed border-gray-400 pb-2">
-              <p className="font-bold text-sm">CP PRO</p>
+              <p className="font-bold text-sm">{identificacao}</p>
+              {empresa && <p>{formatarCnpj(empresa.cnpj)}</p>}
               <p className="text-[10px] text-gray-600">COMPROVANTE DE RETIRADA</p>
               <p className="text-[9px] text-gray-400 mt-0.5">CONTROLE INTERNO DE CAIXA</p>
             </div>
@@ -250,7 +255,8 @@ export default function RetiradasTab() {
       {/* ELEMENTO RENDERIZADO EXCLUSIVAMENTE NA IMPRESSÃO TÉRMICA */}
       <div id="cupom-elgin" className="hidden print:block">
         <div style={{ textAlign: 'center', borderBottom: '1px dashed #000', paddingBottom: '4px', marginBottom: '6px' }}>
-          <strong style={{ fontSize: '13px', display: 'block' }}>CP PRO</strong>
+          <strong style={{ fontSize: '13px', display: 'block' }}>{identificacao}</strong>
+          {empresa && <span style={{ display: 'block' }}>{formatarCnpj(empresa.cnpj)}</span>}
           <span style={{ fontSize: '10px' }}>COMPROVANTE DE RETIRADA</span><br />
           <span style={{ fontSize: '9px' }}>CONTROLE INTERNO DE CAIXA</span>
         </div>

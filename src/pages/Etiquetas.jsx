@@ -1,3 +1,4 @@
+import { abrirImpressao } from '../services/empresaOperacional';
 import { useState } from 'react';
 import { Tag, ExternalLink } from 'lucide-react';
 
@@ -7,7 +8,7 @@ export default function Etiquetas() {
   const handleVisualizar = () => {
     if (!dataSelecionada) return alert('Por favor, selecione uma data.');
     // Abre a visualização em nova aba
-    window.open(`/print/etiquetas?data=${dataSelecionada}`, '_blank');
+    abrirImpressao(`/print/etiquetas?data=${dataSelecionada}`, '_blank');
   };
 
   return (

@@ -1,3 +1,5 @@
+import { useEmpresa } from '../contexts/empresaContext';
+import { identificarEmpresaNoPdf } from '../services/identificacaoEmpresa';
 import { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { supabase } from '../services/supabase';
@@ -5,6 +7,7 @@ import jsPDF from 'jspdf';
 import { FileDown, ArrowLeft } from 'lucide-react';
 
 export default function EtiquetasPrint() {
+  const { empresa } = useEmpresa();
   const [searchParams] = useSearchParams();
   const dataSelecionada = searchParams.get('data');
   const [etiquetas, setEtiquetas] = useState([]);
@@ -73,6 +76,7 @@ export default function EtiquetasPrint() {
   // --- GERAÇÃO DO PDF (LAYOUT DE ETIQUETAS) ---
   const gerarPDF = () => {
     const doc = new jsPDF('p', 'mm', 'a4'); // Retrato, milímetros, A4
+    identificarEmpresaNoPdf(doc, empresa, false);
     
     // Configurações da Etiqueta (Modelo A4 Padrão 3 colunas - Pimaco 6180 ou similar)
     const marginX = 7;

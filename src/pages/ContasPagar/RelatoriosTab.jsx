@@ -1,3 +1,4 @@
+import { abrirImpressao } from '../../services/empresaOperacional';
 import { useState, useEffect } from 'react';
 import { supabase } from '../../services/supabase';
 import { Calendar, FileText, Users, ExternalLink } from 'lucide-react';
@@ -23,8 +24,8 @@ export default function RelatoriosTab() {
     setFornecedores(data || []);
   };
 
-  const abrirImpressao = (url) => {
-    window.open(url, '_blank', 'width=1000,height=800');
+  const abrirRelatorio = (url) => {
+    abrirImpressao(url, '_blank', 'width=1000,height=800');
   };
 
   return (
@@ -58,7 +59,7 @@ export default function RelatoriosTab() {
           </div>
 
           <button
-            onClick={() => abrirImpressao(`/print/periodo?inicio=${dataInicioPeriodo}&fim=${dataFimPeriodo}`)}
+            onClick={() => abrirRelatorio(`/print/periodo?inicio=${dataInicioPeriodo}&fim=${dataFimPeriodo}`)}
             className="bg-[#0f172a] hover:bg-slate-800 text-white font-bold py-2.5 px-6 rounded-lg text-xs flex items-center justify-center gap-2 shadow"
           >
             <ExternalLink size={15}/> Visualizar Relatório
@@ -85,7 +86,7 @@ export default function RelatoriosTab() {
 
           <div className="md:col-span-2">
             <button
-              onClick={() => abrirImpressao(`/print/diario?data=${dataDiario}`)}
+              onClick={() => abrirRelatorio(`/print/diario?data=${dataDiario}`)}
               className="bg-[#0f172a] hover:bg-slate-800 text-white font-bold py-2.5 px-6 rounded-lg text-xs flex items-center justify-center gap-2 shadow"
             >
               <ExternalLink size={15}/> Visualizar Relatório
@@ -149,7 +150,7 @@ export default function RelatoriosTab() {
           </div>
 
           <button
-            onClick={() => abrirImpressao(`/print/fornecedor?inicio=${dataInicioForn}&fim=${dataFimForn}&status=${statusForn}&fornecedor=${fornecedorId}`)}
+            onClick={() => abrirRelatorio(`/print/fornecedor?inicio=${dataInicioForn}&fim=${dataFimForn}&status=${statusForn}&fornecedor=${fornecedorId}`)}
             className="bg-[#0f172a] hover:bg-slate-800 text-white font-bold py-2.5 px-5 rounded-lg text-xs flex items-center justify-center gap-2 shadow"
           >
             <ExternalLink size={15}/> Visualizar Relatório

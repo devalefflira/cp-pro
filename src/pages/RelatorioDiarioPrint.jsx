@@ -1,3 +1,5 @@
+import { useEmpresa } from '../contexts/empresaContext';
+import { identificarEmpresaNoPdf } from '../services/identificacaoEmpresa';
 import { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { supabase } from '../services/supabase';
@@ -30,6 +32,7 @@ const rgbToHex = (rgbArray) => {
 };
 
 export default function RelatorioDiarioPrint() {
+  const { empresa } = useEmpresa();
   const [searchParams] = useSearchParams();
   const dia = searchParams.get('data');
 
@@ -88,6 +91,7 @@ export default function RelatorioDiarioPrint() {
   // --- GERAÇÃO DO PDF (Lógica Original) ---
   const gerarPDF = () => {
     const doc = new jsPDF();
+    identificarEmpresaNoPdf(doc, empresa);
     const dataFormatada = format(new Date(dia + 'T12:00:00'), 'dd/MM/yyyy');
     const dataHoraGeracao = format(new Date(), 'dd/MM/yyyy, HH:mm:ss');
     const diaSemana = format(new Date(dia + 'T12:00:00'), 'EEEE', { locale: ptBR });

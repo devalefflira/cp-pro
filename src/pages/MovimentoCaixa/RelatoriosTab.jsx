@@ -1,3 +1,4 @@
+import { abrirImpressao } from '../../services/empresaOperacional';
 import { useState, useEffect, useRef } from 'react';
 import { supabase } from '../../services/supabase';
 import { FileText, Search, Printer, CheckSquare, Square, ChevronDown, Clock, Wallet, Landmark } from 'lucide-react';
@@ -162,7 +163,7 @@ export default function RelatoriosTab() {
       if (horaInicioDepositos) params.append('hrIniDep', horaInicioDepositos);
       if (horaFimDepositos) params.append('hrFimDep', horaFimDepositos);
 
-      window.open(`/print/controle-numerarios?${params.toString()}`, '_blank');
+      abrirImpressao(`/print/controle-numerarios?${params.toString()}`, '_blank');
     } else {
       if (dataInicio) params.append('inicio', dataInicio);
       if (dataFim) params.append('fim', dataFim);
@@ -170,7 +171,7 @@ export default function RelatoriosTab() {
         params.append('tipoOp', tipoOperacaoFiltro);
       }
       if (itensSelecionados.length > 0) params.append('itens', itensSelecionados.join(','));
-      window.open(`/print/movimento-caixa?${params.toString()}`, '_blank');
+      abrirImpressao(`/print/movimento-caixa?${params.toString()}`, '_blank');
     }
   };
 

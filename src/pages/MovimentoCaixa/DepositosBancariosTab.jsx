@@ -1,11 +1,19 @@
 import { useState, useEffect, useRef } from 'react';
 import { supabase } from '../../services/supabase';
+import { useEmpresa } from '../../contexts/empresaContext';
 import { 
   Landmark, PlusCircle, History, Scale, CheckCircle, 
   Trash2, Edit, X, Check, ArrowUpRight, ArrowDownRight, Wallet, Hash, Clock, Calendar
 } from 'lucide-react';
 
 export default function DepositosBancariosTab() {
+  const { empresa } = useEmpresa();
+  const bancoPadrao = !empresa || empresa.cnpj === '24905673000159';
+  const destinoInicial = {
+    banco: bancoPadrao ? '4437 Sicoob' : '',
+    conta: bancoPadrao ? '42307' : '',
+    cliente: empresa?.razao_social ?? 'J C MACHADO DIAS LTDA',
+  };
   const [subAba, setSubAba] = useState('depositos'); // 'diferencas', 'tesouraria', 'depositos', 'novo'
   const [loading, setLoading] = useState(false);
   const [sucesso, setSucesso] = useState(false);
@@ -25,9 +33,7 @@ export default function DepositosBancariosTab() {
     data_operacao: '',
     hora_operacao: '',
     numero_operacao: '',
-    banco: '4437 Sicoob',
-    conta: '42307',
-    cliente: 'J C MACHADO DIAS LTDA',
+    ...destinoInicial,
     nome_depositante: '',
     cpf_depositante: '',
     valor_depositado: ''
@@ -207,9 +213,7 @@ export default function DepositosBancariosTab() {
         data_operacao: '',
         hora_operacao: '',
         numero_operacao: '',
-        banco: '4437 Sicoob',
-        conta: '42307',
-        cliente: 'J C MACHADO DIAS LTDA',
+        ...destinoInicial,
         nome_depositante: '',
         cpf_depositante: '',
         valor_depositado: ''

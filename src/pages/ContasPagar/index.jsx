@@ -1,14 +1,18 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../../services/supabase';
-import { LayoutDashboard, PlusCircle, List, FileText, Tag } from 'lucide-react';
+import { LayoutDashboard, PlusCircle, List, FileText, Tag, Upload } from 'lucide-react';
 
 import Dashboard from '../Dashboard';
 import IncluirLancamento from '../IncluirLancamento';
 import Listagem from '../Listagem';
 import Etiquetas from '../Etiquetas';
 import RelatoriosTab from './RelatoriosTab';
+import ImportacaoTab from './ImportacaoTab';
+import { useEmpresa } from '../../contexts/empresaContext';
 
 export default function ContasPagar() {
+  const { empresa } = useEmpresa();
+  const [permissoesImportacao, setPermissoesImportacao] = useState({});
   const [activeTab, setActiveTab] = useState('cp_incluir');
   const [permissoes, setPermissoes] = useState({});
   const [userRole, setUserRole] = useState('user');
@@ -36,6 +40,7 @@ export default function ContasPagar() {
         cp_relatorios: true,
         cp_etiquetas: true
       });
+      setPermissoesImportacao({ grupos: true, cp_incluir: true });
       setActiveTab('cp_visao_geral');
       return;
     }
@@ -48,6 +53,10 @@ export default function ContasPagar() {
     });
 
     setPermissoes(mapaPerms);
+    const podeImportar = modulo => (perms ?? []).some(p =>
+      p.modulo === modulo && p.pode_visualizar && p.pode_inserir_editar
+    );
+    setPermissoesImportacao({ grupos: podeImportar('grupos'), cp_incluir: podeImportar('cp_incluir') });
 
     // Seleciona a primeira aba visível para o usuário
     if (mapaPerms.cp_visao_geral) setActiveTab('cp_visao_geral');
@@ -55,6 +64,8 @@ export default function ContasPagar() {
     else if (mapaPerms.cp_listagem) setActiveTab('cp_listagem');
     else if (mapaPerms.cp_etiquetas) setActiveTab('cp_etiquetas');
   };
+
+  const exibirImportacao = empresa && (permissoesImportacao.grupos || permissoesImportacao.cp_incluir);
 
   return (
     <div className="space-y-6 pb-10">
@@ -119,6 +130,17 @@ export default function ContasPagar() {
               <Tag size={16} /> Etiquetas
             </button>
           )}
+          {exibirImportacao && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('cp_importacao')}
+              className={`px-4 py-2 rounded-md font-bold transition-colors flex items-center gap-2 whitespace-nowrap ${
+                activeTab === 'cp_importacao' ? 'bg-[#0f172a] text-white' : 'text-gray-600 hover:bg-gray-100'
+              }`}
+            >
+              <Upload size={16} /> Importação de Dados
+            </button>
+          )}
         </div>
       </div>
 
@@ -127,6 +149,9 @@ export default function ContasPagar() {
       {activeTab === 'cp_listagem' && <Listagem />}
       {activeTab === 'cp_relatorios' && <RelatoriosTab />}
       {activeTab === 'cp_etiquetas' && <Etiquetas />}
+      {activeTab === 'cp_importacao' && exibirImportacao && (
+        <ImportacaoTab importarCadastros={permissoesImportacao.grupos} importarLancamentos={permissoesImportacao.cp_incluir} />
+      )}
 
     </div>
   );

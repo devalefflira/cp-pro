@@ -1,3 +1,4 @@
+import { abrirImpressao } from '../../services/empresaOperacional';
 import { useState, useEffect } from 'react';
 import { supabase } from '../../services/supabase';
 import { PieChart, Building, Users, ExternalLink, LineChart } from 'lucide-react';
@@ -39,21 +40,21 @@ export default function RelatoriosTab() {
 
   const handleVisualizarDre = () => {
     if (!rangeDre.inicio || !rangeDre.fim) return alert('Selecione as datas inicial e final!');
-    window.open(`/print/dre?inicio=${rangeDre.inicio}&fim=${rangeDre.fim}`, '_blank');
+    abrirImpressao(`/print/dre?inicio=${rangeDre.inicio}&fim=${rangeDre.fim}`, '_blank');
   };
 
   const handleVisualizarDespCC = () => {
     if (!rangeDespCC.inicio || !rangeDespCC.fim) return alert('Selecione as datas inicial e final!');
     let url = `/print/despesas-cc?inicio=${rangeDespCC.inicio}&fim=${rangeDespCC.fim}`;
     if (rangeDespCC.centro_custo_id) url += `&centro_custo_id=${rangeDespCC.centro_custo_id}`;
-    window.open(url, '_blank');
+    abrirImpressao(url, '_blank');
   };
 
   const handleVisualizarDespForn = () => {
     if (!rangeDespForn.inicio || !rangeDespForn.fim) return alert('Selecione as datas inicial e final!');
     let url = `/print/despesas-fornecedor?inicio=${rangeDespForn.inicio}&fim=${rangeDespForn.fim}`;
     if (rangeDespForn.fornecedor_id) url += `&fornecedor_id=${rangeDespForn.fornecedor_id}`;
-    window.open(url, '_blank');
+    abrirImpressao(url, '_blank');
   };
 
   // AÇÃO DO NOVO RELATÓRIO DE EVOLUÇÃO POR CONTA
@@ -66,7 +67,7 @@ export default function RelatoriosTab() {
     }
 
     const url = `/print/evolucao-conta?inicio=${rangeConta.inicio}&fim=${rangeConta.fim}&conta_id=${rangeConta.conta_id}`;
-    window.open(url, '_blank');
+    abrirImpressao(url, '_blank');
   };
 
   return (

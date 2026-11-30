@@ -1,3 +1,5 @@
+import { useEmpresa } from '../contexts/empresaContext';
+import { identificarEmpresaNoPdf } from '../services/identificacaoEmpresa';
 import { useState, useEffect } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { supabase } from '../services/supabase';
@@ -6,6 +8,7 @@ import autoTable from 'jspdf-autotable';
 import { Printer, FileDown, ArrowLeft } from 'lucide-react';
 
 export default function RelatorioNumerariosPrint() {
+  const { empresa } = useEmpresa();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
@@ -105,6 +108,7 @@ export default function RelatorioNumerariosPrint() {
 
   const gerarPDF = () => {
     const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+    identificarEmpresaNoPdf(doc, empresa);
     const dataHoraGeracao = new Date().toLocaleString('pt-BR');
 
     doc.setFontSize(13);

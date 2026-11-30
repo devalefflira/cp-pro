@@ -1,3 +1,5 @@
+import { useEmpresa } from '../contexts/empresaContext';
+import { identificarEmpresaNoPdf } from '../services/identificacaoEmpresa';
 import { useState, useEffect, useMemo } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { supabase } from '../services/supabase';
@@ -6,6 +8,7 @@ import autoTable from 'jspdf-autotable';
 import { Printer, FileDown, ArrowLeft, CreditCard } from 'lucide-react';
 
 export default function RelatorioMovimentoCaixaPrint() {
+  const { empresa } = useEmpresa();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const tipoRelatorio = searchParams.get('tipo') || 'tipo_operacao';
@@ -88,6 +91,7 @@ export default function RelatorioMovimentoCaixaPrint() {
 
   const gerarPDF = () => {
     const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+    identificarEmpresaNoPdf(doc, empresa);
     const dataHoraGeracao = new Date().toLocaleString('pt-BR');
     const periodoStr = `${inicio ? formatarData(inicio) : 'Início'} até ${fim ? formatarData(fim) : 'Hoje'}`;
     const filtroStr = itensParam ? `Itens: ${itensParam}` : 'Itens: Todos';

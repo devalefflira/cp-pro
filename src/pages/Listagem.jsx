@@ -201,7 +201,8 @@ export default function Listagem() {
   // Modais existentes
   const [modalAberto, setModalAberto] = useState(false);
   const [lancamentoEdicao, setLancamentoEdicao] = useState(null);
-  const [dadosPagamento, setDadosPagamento] = useState({ valor_pago: '', data_pagamento: '', juros: 0, desconto: 0, dias_atraso: 0 });
+  const [dadosPagamento, setDadosPagamento] = useState({ valor_pago: '', data_pagamento: '', juros: 0, desconto: 0, dias_atraso: 0, banco_id: '' });
+  const [salvandoPagamento, setSalvandoPagamento] = useState(false);
   const [modalEditarAberto, setModalEditarAberto] = useState(false);
   const [formEditar, setFormEditar] = useState({});
   const [modalUltimosAberto, setModalUltimosAberto] = useState(false);
@@ -358,7 +359,8 @@ export default function Listagem() {
   const handleAbrirModalPagamento = (lancamento) => {
     setLancamentoEdicao(lancamento);
     setDadosPagamento({
-      valor_pago: lancamento.valor_pago || lancamento.valor,
+      valor_pago: lancamento.valor_pago ?? lancamento.valor,
+      banco_id: String(lancamento.banco_id ?? ''),
       data_pagamento: lancamento.data_pagamento || new Date().toISOString().split('T')[0],
       juros: lancamento.juros || 0,
       desconto: lancamento.desconto || 0,
@@ -385,9 +387,26 @@ export default function Listagem() {
   }, [dadosPagamento.valor_pago, dadosPagamento.data_pagamento, lancamentoEdicao, modalAberto]);
 
   const handleSalvarPagamento = async () => {
-    if (!lancamentoEdicao) return;
-    const { error } = await supabase.from('lancamentos').update({ status: 'Pago', ...dadosPagamento }).eq('id', lancamentoEdicao.id);
-    if (error) alert('Erro: ' + error.message); else { setModalAberto(false); buscarLancamentos(); }
+    if (!lancamentoEdicao || salvandoPagamento) return;
+    setSalvandoPagamento(true);
+    const { banco_id, ...pagamento } = dadosPagamento;
+    const campos = { status: 'Pago', ...pagamento };
+    if (banco_id !== String(lancamentoEdicao.banco_id ?? '')) {
+      campos.banco_id = banco_id || null;
+    }
+
+    try {
+      const { error } = await supabase.from('lancamentos')
+        .update(campos).eq('id', lancamentoEdicao.id).select('id').single();
+      if (error) {
+        alert('Erro ao salvar baixa: ' + error.message);
+        return;
+      }
+      setModalAberto(false);
+      buscarLancamentos();
+    } finally {
+      setSalvandoPagamento(false);
+    }
   };
 
   const handleEstornar = async () => {
@@ -674,7 +693,7 @@ export default function Listagem() {
           <div className="bg-[#D0E8F2] p-8 rounded-2xl shadow-2xl w-full max-w-2xl border-4 border-white relative max-h-[90vh] overflow-y-auto">
             <div className="flex justify-between items-center mb-6">
               <h3 className="text-2xl font-bold text-primary">Baixar Documento</h3>
-              <button onClick={() => setModalAberto(false)} className="text-gray-500 hover:text-red-500"><X size={24} /></button>
+              <button onClick={() => setModalAberto(false)} disabled={salvandoPagamento} className="text-gray-500 hover:text-red-500"><X size={24} /></button>
             </div>
             <p className="text-gray-800 text-lg mb-6 leading-relaxed">
               Vencimento <strong>{formatarData(lancamentoEdicao.data_vencimento)}</strong>,
@@ -686,13 +705,25 @@ export default function Listagem() {
               <div className="flex flex-col"><label className="font-bold text-lg mb-1">Data Pagamento</label><input type="date" className="p-3 rounded-lg border-none shadow-sm text-lg" value={dadosPagamento.data_pagamento} onChange={e => setDadosPagamento({ ...dadosPagamento, data_pagamento: e.target.value })} /></div>
               <div className="flex flex-col"><label className="font-bold text-lg mb-1">Juros/Multa</label><div className="p-3 rounded-lg bg-gray-200 text-gray-600 text-lg font-bold border border-gray-300">{formatarMoeda(dadosPagamento.juros)}</div></div>
               <div className="flex flex-col"><label className="font-bold text-lg mb-1 text-right">Desconto</label><div className="p-3 rounded-lg bg-gray-200 text-gray-600 text-lg font-bold border border-gray-300 text-right">{formatarMoeda(dadosPagamento.desconto)}</div></div>
-              <div className="flex flex-col col-start-2"><label className="font-bold text-lg mb-1 text-right">Dias Atraso</label><div className={`p-3 rounded-lg text-lg font-bold border border-gray-300 text-right ${dadosPagamento.dias_atraso > 0 ? 'bg-red-100 text-red-600' : 'bg-green-100 text-green-700'}`}>{dadosPagamento.dias_atraso}</div></div>
+              <label className="flex flex-col">
+                <span className="mb-1 text-lg font-bold">Banco do pagamento</span>
+                <select
+                  value={dadosPagamento.banco_id}
+                  onChange={e => setDadosPagamento(prev => ({ ...prev, banco_id: e.target.value }))}
+                  disabled={salvandoPagamento}
+                  className="w-full rounded-lg border-none bg-white p-3 text-lg font-semibold shadow-sm"
+                >
+                  <option value="">Não informado</option>
+                  {listas.bancos.map(banco => <option key={banco.id} value={banco.id}>{banco.nome}</option>)}
+                </select>
+              </label>
+              <div className="flex flex-col md:col-start-2"><label className="font-bold text-lg mb-1 text-right">Dias Atraso</label><div className={`p-3 rounded-lg text-lg font-bold border border-gray-300 text-right ${dadosPagamento.dias_atraso > 0 ? 'bg-red-100 text-red-600' : 'bg-green-100 text-green-700'}`}>{dadosPagamento.dias_atraso}</div></div>
             </div>
             <div className="flex flex-col md:flex-row justify-between items-center pt-4 border-t border-blue-200 gap-4">
-              <button onClick={handleEstornar} className="bg-[#8B5CF6] hover:bg-purple-700 text-white font-bold py-3 px-8 rounded-full shadow-lg transition-transform hover:scale-105 flex items-center gap-2 w-full md:w-auto justify-center"><RotateCcw size={20} /> Estornar</button>
+              <button onClick={handleEstornar} disabled={salvandoPagamento} className="bg-[#8B5CF6] hover:bg-purple-700 text-white font-bold py-3 px-8 rounded-full shadow-lg transition-transform hover:scale-105 flex items-center gap-2 w-full md:w-auto justify-center"><RotateCcw size={20} /> Estornar</button>
               <div className="flex gap-4 w-full md:w-auto justify-center">
-                <button onClick={() => setModalAberto(false)} className="bg-[#EF4444] hover:bg-red-600 text-white font-bold py-3 px-8 rounded-full shadow-lg transition-transform hover:scale-105">Cancelar</button>
-                <button onClick={handleSalvarPagamento} className="bg-[#3B82F6] hover:bg-blue-600 text-white font-bold py-3 px-8 rounded-full shadow-lg transition-transform hover:scale-105">Salvar</button>
+                <button onClick={() => setModalAberto(false)} disabled={salvandoPagamento} className="bg-[#EF4444] hover:bg-red-600 text-white font-bold py-3 px-8 rounded-full shadow-lg transition-transform hover:scale-105">Cancelar</button>
+                <button onClick={handleSalvarPagamento} disabled={salvandoPagamento} className="bg-[#3B82F6] hover:bg-blue-600 text-white font-bold py-3 px-8 rounded-full shadow-lg transition-transform hover:scale-105">{salvandoPagamento ? 'Salvando…' : 'Salvar'}</button>
               </div>
             </div>
           </div>

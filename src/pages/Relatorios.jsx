@@ -1,3 +1,4 @@
+import { abrirImpressao } from '../services/empresaOperacional';
 import { useState, useEffect, useMemo } from 'react';
 import { supabase } from '../services/supabase';
 import { 
@@ -42,12 +43,12 @@ export default function Relatorios() {
 
   const handleVisualizarPeriodo = () => {
     if (!range.inicio || !range.fim) return alert('Selecione as datas inicial e final!');
-    window.open(`/print/periodo?inicio=${range.inicio}&fim=${range.fim}`, '_blank');
+    abrirImpressao(`/print/periodo?inicio=${range.inicio}&fim=${range.fim}`, '_blank');
   };
 
   const handleAbrirPreviewDiario = () => {
     if (!dia) return alert("Selecione um dia!");
-    window.open(`/print/diario?data=${dia}`, '_blank');
+    abrirImpressao(`/print/diario?data=${dia}`, '_blank');
   };
 
   const handleVisualizarFornecedor = () => {
@@ -58,7 +59,7 @@ export default function Relatorios() {
     if (filtrosFornecedor.status) url += `&status=${filtrosFornecedor.status}`;
     if (filtrosFornecedor.fornecedor_id) url += `&fornecedor_id=${filtrosFornecedor.fornecedor_id}`;
     
-    window.open(url, '_blank');
+    abrirImpressao(url, '_blank');
   };
 
   useEffect(() => {

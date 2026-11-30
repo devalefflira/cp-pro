@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useId, useRef } from 'react';
 import { supabase } from '../services/supabase';
 import { PlusCircle, RotateCcw, Save, CheckCircle, Search, ChevronDown, Check } from 'lucide-react';
 
@@ -97,6 +97,7 @@ function SearchableSelect({ label, placeholder, options, value, onChange, requir
 export default function IncluirLancamento() {
   const dataInputRef = useRef(null);
   const formRef = useRef(null);
+  const parcelaCampoId = useId();
 
   const [fornecedores, setFornecedores] = useState([]);
   const [tiposDoc, setTiposDoc] = useState([]);
@@ -110,7 +111,7 @@ export default function IncluirLancamento() {
     tipo_documento_id: '',
     numero_documento: '',
     nota_fiscal: '',
-    parcela_id: '',
+    parcela: '',
     razao_id: '',
     banco_id: '',
     status: 'Pendente',
@@ -167,23 +168,27 @@ export default function IncluirLancamento() {
   const handleSalvar = async (e) => {
     if (e) e.preventDefault();
 
-    if (!form.data_vencimento || !form.fornecedor_id || !form.valor) {
+    if (loading) return;
+    if (!form.data_vencimento || !form.fornecedor_id || !form.valor || !form.parcela.trim()) {
       return alert("Preencha todos os campos obrigatórios (*).");
     }
 
     setLoading(true);
 
+    const { parcela, ...campos } = form;
     const payload = {
-      ...form,
+      ...campos,
       fornecedor_id: parseInt(form.fornecedor_id),
       tipo_documento_id: form.tipo_documento_id ? parseInt(form.tipo_documento_id) : null,
-      parcela_id: form.parcela_id ? parseInt(form.parcela_id) : null,
       razao_id: form.razao_id ? parseInt(form.razao_id) : null,
       banco_id: form.banco_id ? parseInt(form.banco_id) : null,
       valor: parseFloat(form.valor)
     };
 
-    const { error } = await supabase.from('lancamentos').insert([payload]);
+    const { error } = await supabase.rpc('cppro_incluir_lancamento_com_parcela', {
+      p_lancamento: payload,
+      p_parcela: parcela,
+    });
 
     if (error) {
       alert("Erro ao salvar lançamento: " + error.message);
@@ -197,7 +202,7 @@ export default function IncluirLancamento() {
         tipo_documento_id: '',
         numero_documento: '',
         nota_fiscal: '',
-        parcela_id: '',
+        parcela: '',
         razao_id: '',
         banco_id: '',
         status: 'Pendente',
@@ -219,7 +224,7 @@ export default function IncluirLancamento() {
       tipo_documento_id: '',
       numero_documento: '',
       nota_fiscal: '',
-      parcela_id: '',
+      parcela: '',
       razao_id: '',
       banco_id: '',
       status: 'Pendente',
@@ -313,17 +318,21 @@ export default function IncluirLancamento() {
 
             {/* 6. PARCELA */}
             <div>
-              <label className="block font-bold text-gray-700 mb-1">Parcela *</label>
-              <select
-                value={form.parcela_id}
-                onChange={e => setForm({ ...form, parcela_id: e.target.value })}
+              <label htmlFor={parcelaCampoId} className="block font-bold text-gray-700 mb-1">Parcela *</label>
+              <input
+                id={parcelaCampoId}
+                type="text"
+                list={`${parcelaCampoId}-opcoes`}
+                autoComplete="off"
+                required
+                value={form.parcela}
+                onChange={e => setForm({ ...form, parcela: e.target.value })}
+                placeholder="Digite a parcela, ex. 1/2"
                 className="w-full p-2.5 border rounded-lg bg-white font-semibold outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
-              >
-                <option value="">Selecione a parcela...</option>
-                {parcelas.map(p => (
-                  <option key={p.id} value={p.id}>{p.descricao}</option>
-                ))}
-              </select>
+              />
+              <datalist id={`${parcelaCampoId}-opcoes`}>
+                {parcelas.map(p => <option key={p.id} value={p.descricao} />)}
+              </datalist>
             </div>
 
             {/* 7. RAZÃO / CENTRO DE CUSTO (COM BUSCA) */}

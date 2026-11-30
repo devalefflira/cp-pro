@@ -1,3 +1,5 @@
+import { useEmpresa } from '../contexts/empresaContext';
+import { identificarEmpresaNoPdf } from '../services/identificacaoEmpresa';
 import { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { supabase } from '../services/supabase';
@@ -8,6 +10,7 @@ import autoTable from 'jspdf-autotable';
 import { FileDown, ArrowLeft, Calendar } from 'lucide-react';
 
 export default function RelatorioPeriodoPrint() {
+  const { empresa } = useEmpresa();
   const [searchParams] = useSearchParams();
   const inicio = searchParams.get('inicio');
   const fim = searchParams.get('fim');
@@ -80,6 +83,7 @@ export default function RelatorioPeriodoPrint() {
   // --- GERAR PDF ---
   const gerarPDF = () => {
     const doc = new jsPDF();
+    identificarEmpresaNoPdf(doc, empresa);
     
     // Cabeçalho
     doc.setFontSize(18);
