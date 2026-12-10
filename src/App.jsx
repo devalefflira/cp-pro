@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import MainLayout from './layouts/MainLayout';
 import OperacaoEmpresa from './components/OperacaoEmpresa';
 import EmpresaProvider from './contexts/EmpresaProvider';
@@ -21,7 +21,8 @@ import RelatorioDrePrint from './pages/RelatorioDrePrint';
 import RelatorioDespesasCentroCustoPrint from './pages/RelatorioDespesasCentroCustoPrint';
 import RelatorioDespesasFornecedorPrint from './pages/RelatorioDespesasFornecedorPrint';
 import RelatorioEvolucaoContaPrint from './pages/RelatorioEvolucaoContaPrint';
-import Conciliacao from './pages/Conciliacao';
+
+import ConciliacaoV2 from './pages/ConciliacaoV2';
 import UsuariosAdmin from './pages/UsuariosAdmin';
 import EmpresasAdmin from './pages/EmpresasAdmin';
 import ContasPagar from './pages/ContasPagar';
@@ -55,7 +56,8 @@ function App() {
           <Route path="/incluir" element={<MainLayout><IncluirLancamento /></MainLayout>} />
           <Route path="/listagem" element={<MainLayout><Listagem /></MainLayout>} />
           <Route path="/despesas" element={<MainLayout><Despesas /></MainLayout>} />
-          <Route path="/conciliacao" element={<MainLayout><Conciliacao /></MainLayout>} />
+          <Route path="/conciliacao" element={<MainLayout><ConciliacaoV2 /></MainLayout>} />
+          <Route path="/conciliacao-v2" element={<Navigate to="/conciliacao" replace />} />
           <Route path="/empresas" element={<MainLayout operacional={false}><EmpresasAdmin /></MainLayout>} />
           <Route path="/usuarios" element={<MainLayout operacional={false}><UsuariosAdmin /></MainLayout>} />
           <Route path="/relatorios" element={<MainLayout><Relatorios /></MainLayout>} />

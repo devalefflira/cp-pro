@@ -69,6 +69,7 @@ export default function Sidebar() {
     { path: '/movimento-caixa', label: 'Movimento Caixa', icon: CircleDollarSign, moduloId: 'movimento_caixa', roles: ['admin', 'gestor'] },
     { path: '/despesas', label: 'Despesas', icon: Wallet, moduloId: 'despesas_listagem', roles: ['admin', 'gestor', 'user'] },
     { path: '/conciliacao', label: 'Conciliação Bancária', icon: ArrowLeftRight, moduloId: 'conciliacao', roles: ['admin', 'gestor'] },
+
     { path: '/empresas', label: 'Empresas', icon: Building2, principal: true },
     { path: '/usuarios', label: 'Gestão de Usuários', icon: Users, moduloId: 'usuarios', roles: ['admin'] },
     { path: '/relatorios', label: 'Relatórios Gerenciais', icon: FileText, moduloId: 'relatorios_gerenciais', roles: ['admin', 'gestor'] },
