@@ -1,3 +1,11 @@
+import TourInterativo from './TourInterativo';
+import AssistenteConciliacao from './AssistenteConciliacao';
+import { WandSparkles as IconeGuiaCPPRO } from 'lucide-react';
+import NavegacaoSecundaria, { SUBABAS_CONCILIACAO } from './NavegacaoSecundaria';
+import BarraSelecaoFinanceira from './BarraSelecaoFinanceira';
+import IndicadoresSessao from './IndicadoresSessao';
+import useProgressoSessao from './useProgressoSessao';
+import NavegacaoEtapas from './NavegacaoEtapas';
 import {
   useEffect,
   useMemo,
@@ -1369,6 +1377,105 @@ export default function PainelOperacional({
   onVoltar,
 }) {
   const [atualizacao, setAtualizacao] = useState(0);
+
+  const [etapaAtiva, setEtapaAtiva] =
+    useState('classificacao');
+
+  // Preferencia visual por empresa e sessao.
+  // Nenhum dado financeiro e armazenado.
+
+  const chaveGuia =
+    `cppro:guia:${sessao.empresa_id}:${sessao.id}`;
+
+  const [preferenciaGuia, setPreferenciaGuia] =
+    useState(null);
+
+  const [painelGuia, setPainelGuia] =
+    useState(null);
+
+  const [tourAtual, setTourAtual] =
+    useState(null);
+
+  const painelGuiaVisivel =
+    painelGuia?.chave !== chaveGuia ||
+    painelGuia.aberto;
+
+  function abrirPainelGuia() {
+
+    setPainelGuia({
+
+      chave: chaveGuia,
+
+      aberto: true,
+
+    });
+
+  }
+
+  function ocultarPainelGuia() {
+
+    setPainelGuia({
+
+      chave: chaveGuia,
+
+      aberto: false,
+
+    });
+
+  }
+
+  function fecharTour() {
+
+    setTourAtual(null);
+
+    requestAnimationFrame(() => {
+
+      document
+        .getElementById('cb-reabrir-guia')
+        ?.focus({ preventScroll: true });
+
+    });
+
+  }
+
+
+
+  const guiaAtivo = (() => {
+
+    if (preferenciaGuia?.chave === chaveGuia) {
+
+      return preferenciaGuia.ativo;
+
+    }
+
+    try {
+
+      return sessionStorage.getItem(chaveGuia) === '1';
+
+    } catch {
+
+      return false;
+
+    }
+
+  })();
+
+
+
+  const [subabas, setSubabas] = useState({
+
+    classificacao: 'lote',
+    conciliacao: 'motor',
+    configuracoes: 'regras',
+
+  });
+
+  const [listaMobile, setListaMobile] =
+    useState('extrato');
+
+
+
+
   const [loteAtivo, setLoteAtivo] = useState(false);
   const [aprovacaoAtiva, setAprovacaoAtiva] = useState(false);
   const [motorAtivo, setMotorAtivo] = useState(false);
@@ -1411,6 +1518,184 @@ export default function PainelOperacional({
   const selecaoHabilitada =
     dados?.permissoes?.editar === true &&
     sessao.status_sessao === 'em_andamento';
+
+  const navegacaoBloqueada =
+
+    loteAtivo ||
+    aprovacaoAtiva ||
+    motorAtivo ||
+    conciliacaoAtiva ||
+    historicoAtivo ||
+    tratamentoAtivo ||
+    Boolean(itemClassificacao);
+
+  const progressoSessao = useProgressoSessao(
+    sessao,
+    atualizacao,
+    navegacaoBloqueada
+  );
+
+  const subabaAtiva = subabas[etapaAtiva];
+
+  const classificacaoManualVisivel =
+    etapaAtiva === 'classificacao' &&
+    subabas.classificacao === 'manual';
+
+  const conciliacaoManualVisivel =
+    etapaAtiva === 'conciliacao' &&
+    subabas.conciliacao === 'manual';
+
+  function alterarSubaba(novaSubaba) {
+
+    if (navegacaoBloqueada) return;
+
+    const opcoes =
+      SUBABAS_CONCILIACAO[etapaAtiva] || [];
+
+    if (!opcoes.some(x => x.id === novaSubaba)) {
+      return;
+    }
+
+    setSubabas(anterior => ({
+
+      ...anterior,
+
+      [etapaAtiva]: novaSubaba,
+
+    }));
+
+  }
+
+  useEffect(() => {
+
+    setTourAtual(null);
+
+  }, [chaveGuia, navegacaoBloqueada]);
+
+  function alterarGuia(ativo) {
+
+    if (navegacaoBloqueada) return;
+
+    setPreferenciaGuia({
+
+      chave: chaveGuia,
+
+      ativo,
+
+    });
+
+    setTourAtual(null);
+
+    if (ativo) {
+
+      abrirPainelGuia();
+
+    } else {
+
+      ocultarPainelGuia();
+
+    }
+
+
+
+    try {
+
+      if (ativo) {
+
+        sessionStorage.setItem(chaveGuia, '1');
+
+      } else {
+
+        sessionStorage.removeItem(chaveGuia);
+
+      }
+
+    } catch {
+
+      // A orientacao continua funcionando sem armazenamento.
+
+    }
+
+  }
+
+  function navegarGuia(tarefa) {
+
+    if (
+      navegacaoBloqueada ||
+      progressoSessao.carregando ||
+      !progressoSessao.dados
+    ) return;
+
+    const etapasPermitidas = [
+
+      'classificacao',
+      'conciliacao',
+      'tratamentos',
+      'revisao',
+      'encerramento',
+      'relatorios',
+
+    ];
+
+    if (!etapasPermitidas.includes(tarefa?.etapa)) {
+
+      return;
+
+    }
+
+    if (
+      tarefa.etapa === 'encerramento' &&
+      progressoSessao.dados.encerramentoDisponivel !== true
+    ) {
+
+      return;
+
+    }
+
+    if (tarefa.subaba) {
+
+      const opcoes =
+        SUBABAS_CONCILIACAO[tarefa.etapa] || [];
+
+      if (!opcoes.some(
+        item => item.id === tarefa.subaba
+      )) {
+
+        return;
+
+      }
+
+      setSubabas(anterior => ({
+
+        ...anterior,
+
+        [tarefa.etapa]: tarefa.subaba,
+
+      }));
+
+    }
+
+    setEtapaAtiva(tarefa.etapa);
+
+    ocultarPainelGuia();
+
+    setTourAtual({
+
+      chave: chaveGuia,
+
+      tarefa,
+
+    });
+
+  }
+
+  function alterarEtapa(novaEtapa) {
+
+    if (!navegacaoBloqueada) {
+      setEtapaAtiva(novaEtapa);
+    }
+
+  }
 
   const resumoSelecao = useMemo(() => {
     const quantidadeExtratos =
@@ -1563,7 +1848,7 @@ export default function PainelOperacional({
 
           <button
             type="button"
-            disabled={loteAtivo || aprovacaoAtiva || motorAtivo || conciliacaoAtiva || historicoAtivo || tratamentoAtivo}
+            disabled={navegacaoBloqueada}
             onClick={onVoltar}
             aria-label="Voltar para sessões"
             className="rounded-lg border p-2.5"
@@ -1583,13 +1868,15 @@ export default function PainelOperacional({
               {dataBR(sessao.periodo_inicio)}
               {' a '}
               {dataBR(sessao.periodo_fim)}
+              {' · '}
+              {sessao.moeda || 'BRL'}
             </p>
 
           </div>
 
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
 
           <span className="rounded-full bg-blue-50
             px-3 py-1.5 text-xs font-medium text-blue-900">
@@ -1600,8 +1887,58 @@ export default function PainelOperacional({
           </span>
 
           <button
+
             type="button"
-            disabled={loteAtivo || aprovacaoAtiva || motorAtivo || conciliacaoAtiva || historicoAtivo || tratamentoAtivo}
+
+            disabled={navegacaoBloqueada}
+
+            aria-pressed={guiaAtivo}
+
+            onClick={() => {
+
+              if (guiaAtivo) {
+
+                abrirPainelGuia();
+
+              } else {
+
+                alterarGuia(true);
+
+              }
+
+            }}
+
+            className={
+
+              'flex items-center justify-center gap-2 ' +
+              'rounded-lg px-3 py-2 text-sm font-medium ' +
+              'disabled:opacity-40 ' +
+
+              (guiaAtivo
+
+                ? 'border border-blue-200 ' +
+                  'bg-blue-50 text-blue-900'
+
+                : 'bg-[#00365e] text-white ' +
+                  'hover:bg-blue-950')
+
+            }
+
+          >
+
+            <IconeGuiaCPPRO size={17}/>
+
+            {guiaAtivo
+
+              ? 'Abrir assistente'
+
+              : 'Conciliação guiada'}
+
+          </button>
+
+          <button
+            type="button"
+            disabled={navegacaoBloqueada}
             onClick={atualizarPainel}
             className="flex items-center gap-2 rounded-lg
               border px-3 py-2 text-sm"
@@ -1614,38 +1951,197 @@ export default function PainelOperacional({
 
       </header>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-
-        <Indicador
-          titulo="Instituição"
-          valor={banco?.nome || '—'}
-        />
-
-        <Indicador
-          titulo="Data inicial"
-          valor={dataBR(sessao.periodo_inicio)}
-        />
-
-        <Indicador
-          titulo="Data final"
-          valor={dataBR(sessao.periodo_fim)}
-        />
-
-        <Indicador
-          titulo="Moeda"
-          valor={sessao.moeda || 'BRL'}
-        />
-
-      </div>
-
-      <fieldset disabled={loteAtivo || aprovacaoAtiva || motorAtivo || conciliacaoAtiva || historicoAtivo || tratamentoAtivo}>
-      <HomologacaoRegras
-        sessao={sessao}
-        dados={dados}
-        onAlterar={atualizarPainel}
+      <IndicadoresSessao
+        estado={progressoSessao}
+        bloqueado={navegacaoBloqueada}
+        onAtualizar={atualizarPainel}
+        onNavegar={alterarEtapa}
       />
-      </fieldset>
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      {mensagemClassificacao && (
+        <p role="status" className="rounded-lg
+          border border-green-200 bg-green-50 p-3
+          text-sm text-green-800">
+          {mensagemClassificacao}
+        </p>
+      )}
+
+      {itemClassificacao && (
+        <ClassificacaoManual
+          key={itemClassificacao.extrato_transacao_id}
+          item={itemClassificacao}
+          sessao={sessao}
+          dados={dados}
+          onFechar={() => setItemClassificacao(null)}
+          onSalvar={concluirClassificacao}
+        />
+      )}
+
+
+      {guiaAtivo && (
+
+        <>
+
+          <div
+
+            hidden={!painelGuiaVisivel || Boolean(tourAtual)}
+
+            className="fixed inset-x-2 bottom-2 z-40
+              max-h-[85dvh] overflow-y-auto
+              overscroll-contain rounded-xl
+              bg-white shadow-2xl
+
+              md:inset-x-auto md:bottom-4
+              md:right-4 md:top-20
+              md:w-[420px] md:max-w-[90vw]
+              md:max-h-none"
+
+          >
+
+            <AssistenteConciliacao
+
+              key={chaveGuia}
+
+              sessao={sessao}
+
+              estado={progressoSessao}
+
+              etapaAtiva={etapaAtiva}
+
+              subabaAtiva={subabaAtiva}
+
+              bloqueado={navegacaoBloqueada}
+
+              podeEditar={
+                dados?.permissoes?.editar === true
+              }
+
+              onNavegar={navegarGuia}
+
+              onAtualizar={atualizarPainel}
+
+              onPausar={() => alterarGuia(false)}
+
+              onOcultar={ocultarPainelGuia}
+
+            />
+
+          </div>
+
+          {!painelGuiaVisivel && !tourAtual && (
+
+            <button
+
+              id="cb-reabrir-guia"
+
+              type="button"
+
+              onClick={abrirPainelGuia}
+
+              aria-label="Abrir assistente de conciliação"
+
+              className="fixed bottom-4 right-4
+                z-40 flex items-center gap-2
+                rounded-full bg-[#00365e]
+                px-4 py-3 text-sm font-medium
+                text-white shadow-lg
+                hover:bg-blue-950
+                focus-visible:ring-2
+                focus-visible:ring-blue-400"
+
+            >
+
+              <IconeGuiaCPPRO size={20}/>
+
+              <span>Assistente</span>
+
+            </button>
+
+          )}
+
+          {tourAtual?.chave === chaveGuia &&
+            !navegacaoBloqueada && (
+
+              <TourInterativo
+
+                key={
+                  chaveGuia + ':' +
+                  tourAtual.tarefa.id
+                }
+
+                tarefa={tourAtual.tarefa}
+
+                onFechar={fecharTour}
+
+              />
+
+            )}
+
+        </>
+
+      )}
+
+      <NavegacaoEtapas
+        progresso={progressoSessao.dados}
+        etapaAtiva={etapaAtiva}
+        onAlterarEtapa={alterarEtapa}
+        bloqueado={navegacaoBloqueada}
+      />
+
+      <NavegacaoSecundaria
+
+        etapa={etapaAtiva}
+
+        ativa={subabaAtiva}
+
+        onAlterar={alterarSubaba}
+
+        bloqueado={navegacaoBloqueada}
+
+      />
+
+
+
+
+
+      <div
+        id="cb-etapa-classificacao"
+        role="tabpanel"
+        aria-labelledby={'cb-tab-' + (
+          etapaAtiva === 'encerramento' &&
+          'classificacao' === 'revisao'
+            ? 'encerramento'
+            : 'classificacao'
+        )}
+        hidden={etapaAtiva !== 'classificacao'}
+        className="space-y-4"
+      >
+
+      <div
+        id="cb-ferramenta-classificacao-lote"
+          style={{ scrollMarginTop: 120 }}
+        hidden={subabas.classificacao !== 'lote'}
+      >
       <ClassificacaoLote
         sessao={sessao}
         dados={dados}
@@ -1655,7 +2151,13 @@ export default function PainelOperacional({
         onOcupado={setLoteAtivo}
         onAlterar={atualizarPainel}
       />
+      </div>
 
+      <div
+        id="cb-ferramenta-classificacao-sugestoes"
+          style={{ scrollMarginTop: 120 }}
+        hidden={subabas.classificacao !== 'sugestoes'}
+      >
       <AprovacaoSugestoes
         sessao={sessao}
         dados={dados}
@@ -1665,21 +2167,39 @@ export default function PainelOperacional({
         onOcupado={setAprovacaoAtiva}
         onAlterar={atualizarPainel}
       />
+      </div>
 
-      <ConfiguracaoMotor
-        key={sessao.empresa_id}
-        sessao={sessao}
-        dados={dados}
-        bloqueado={
-          loteAtivo ||
-          aprovacaoAtiva ||
-          motorAtivo ||
-          conciliacaoAtiva ||
-          Boolean(itemClassificacao)
-        }
-        onAlterar={atualizarPainel}
-      />
+      <div className="rounded-xl border
+        border-blue-100 bg-blue-50/50 p-3
+        text-sm text-blue-900">
 
+        Execute a classificação em lote,
+        revise as sugestões e classifique
+        manualmente as movimentações restantes.
+
+      </div>
+
+      </div>
+
+
+      <div
+        id="cb-etapa-conciliacao"
+        role="tabpanel"
+        aria-labelledby={'cb-tab-' + (
+          etapaAtiva === 'encerramento' &&
+          'conciliacao' === 'revisao'
+            ? 'encerramento'
+            : 'conciliacao'
+        )}
+        hidden={etapaAtiva !== 'conciliacao'}
+        className="space-y-4"
+      >
+
+      <div
+        id="cb-ferramenta-motor"
+          style={{ scrollMarginTop: 120 }}
+        hidden={subabas.conciliacao !== 'motor'}
+      >
       <MotorSugestoes
         key={`motor-${sessao.id}`}
         sessao={sessao}
@@ -1694,54 +2214,50 @@ export default function PainelOperacional({
         dados={dados}
         onConcluir={atualizarPainel}
       />
+      </div>
 
-      <ConciliacaoManual
-        key={`manual-${sessao.id}`}
-        sessao={sessao}
-        dados={dados}
-        selecionadosExtratos={extratosSelecionados}
-        selecionadosTitulos={titulosSelecionados}
-        bloqueado={
-          loteAtivo ||
-          aprovacaoAtiva ||
-          motorAtivo || historicoAtivo || tratamentoAtivo || Boolean(itemClassificacao)
-        }
-        onOcupado={setConciliacaoAtiva}
-        onConcluir={atualizarPainel}
-      />
+      
+        <div
+          id="cb-ferramenta-historico"
+          style={{ scrollMarginTop: 120 }}
+          hidden={subabas.conciliacao !== 'historico'}
+        >
 
-      <RelatoriosConciliacao
-        key={`relatorios-${sessao.id}-${sessao.versao}`}
-        sessao={sessao}
-        permissoes={dados?.permissoes}
-        bloqueado={
-          loteAtivo ||
-          aprovacaoAtiva ||
-          motorAtivo ||
-          conciliacaoAtiva ||
-          historicoAtivo ||
-          tratamentoAtivo ||
-          Boolean(itemClassificacao)
-        }
-        onOcupado={setTratamentoAtivo}
-      />
-
-      <RevisaoEncerramento
-        key={`revisao-${sessao.id}-${sessao.versao}`}
+      <HistoricoConciliacoes
+        key={`historico-${sessao.id}`}
         sessao={sessao}
         atualizacao={atualizacao}
-        permissoes={dados?.permissoes}
+
+        dados={dados}
+        onOcupado={setHistoricoAtivo}
+        onAlterar={atualizarPainel}
         bloqueado={
           loteAtivo ||
           aprovacaoAtiva ||
           motorAtivo ||
           conciliacaoAtiva ||
-          historicoAtivo ||
-          tratamentoAtivo ||
-          Boolean(itemClassificacao)
+          tratamentoAtivo || Boolean(itemClassificacao)
         }
-        onOcupado={setTratamentoAtivo}
       />
+
+        </div>
+
+      </div>
+
+
+      <div
+        id="cb-etapa-tratamentos"
+          style={{ scrollMarginTop: 120 }}
+        role="tabpanel"
+        aria-labelledby={'cb-tab-' + (
+          etapaAtiva === 'encerramento' &&
+          'tratamentos' === 'revisao'
+            ? 'encerramento'
+            : 'tratamentos'
+        )}
+        hidden={etapaAtiva !== 'tratamentos'}
+        className="space-y-4"
+      >
 
       <PainelTratamentos
         key={`tratamentos-${sessao.id}`}
@@ -1763,43 +2279,227 @@ export default function PainelOperacional({
         }
       />
 
-      <HistoricoConciliacoes
-        key={`historico-${sessao.id}`}
+      </div>
+
+
+      <div
+        id="cb-etapa-revisao"
+          style={{ scrollMarginTop: 120 }}
+        role="tabpanel"
+        aria-labelledby={'cb-tab-' + (
+          etapaAtiva === 'encerramento' &&
+          'revisao' === 'revisao'
+            ? 'encerramento'
+            : 'revisao'
+        )}
+        hidden={etapaAtiva !== 'revisao' && etapaAtiva !== 'encerramento'}
+        className="space-y-4"
+      >
+
+      <RevisaoEncerramento
+        key={`revisao-${sessao.id}-${sessao.versao}`}
+
+        modo={
+          etapaAtiva === 'encerramento'
+            ? 'encerramento'
+            : 'revisao'
+        }
         sessao={sessao}
         atualizacao={atualizacao}
-
-        dados={dados}
-        onOcupado={setHistoricoAtivo}
-        onAlterar={atualizarPainel}
+        permissoes={dados?.permissoes}
         bloqueado={
           loteAtivo ||
           aprovacaoAtiva ||
           motorAtivo ||
           conciliacaoAtiva ||
-          tratamentoAtivo || Boolean(itemClassificacao)
+          historicoAtivo ||
+          tratamentoAtivo ||
+          Boolean(itemClassificacao)
         }
+        onOcupado={setTratamentoAtivo}
       />
 
-      {mensagemClassificacao && (
-        <p role="status" className="rounded-lg
-          border border-green-200 bg-green-50 p-3
-          text-sm text-green-800">
-          {mensagemClassificacao}
+      </div>
+
+
+      <div
+        id="cb-etapa-relatorios"
+          style={{ scrollMarginTop: 120 }}
+        role="tabpanel"
+        aria-labelledby={'cb-tab-' + (
+          etapaAtiva === 'encerramento' &&
+          'relatorios' === 'revisao'
+            ? 'encerramento'
+            : 'relatorios'
+        )}
+        hidden={etapaAtiva !== 'relatorios'}
+        className="space-y-4"
+      >
+
+      <RelatoriosConciliacao
+        key={`relatorios-${sessao.id}-${sessao.versao}`}
+        sessao={sessao}
+        permissoes={dados?.permissoes}
+        bloqueado={
+          loteAtivo ||
+          aprovacaoAtiva ||
+          motorAtivo ||
+          conciliacaoAtiva ||
+          historicoAtivo ||
+          tratamentoAtivo ||
+          Boolean(itemClassificacao)
+        }
+        onOcupado={setTratamentoAtivo}
+      />
+
+      </div>
+
+
+      <div
+        id="cb-etapa-configuracoes"
+        role="tabpanel"
+        aria-labelledby={'cb-tab-' + (
+          etapaAtiva === 'encerramento' &&
+          'configuracoes' === 'revisao'
+            ? 'encerramento'
+            : 'configuracoes'
+        )}
+        hidden={etapaAtiva !== 'configuracoes'}
+        className="space-y-4"
+      >
+
+      <div className="rounded-xl border
+        border-slate-200 bg-white p-4">
+
+        <h3 className="font-semibold text-blue-950">
+          Configurações administrativas
+        </h3>
+
+        <p className="mt-1 text-sm text-slate-500">
+
+          Gerencie os parâmetros e as regras
+          utilizados no processo de conciliação.
+
         </p>
-      )}
 
-      {itemClassificacao && (
-        <ClassificacaoManual
-          key={itemClassificacao.extrato_transacao_id}
-          item={itemClassificacao}
-          sessao={sessao}
-          dados={dados}
-          onFechar={() => setItemClassificacao(null)}
-          onSalvar={concluirClassificacao}
-        />
-      )}
+      </div>
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+      <div id="cb-ferramenta-regras" hidden={subabas.configuracoes !== 'regras'}>
+      <fieldset disabled={navegacaoBloqueada}>
+      <HomologacaoRegras
+        sessao={sessao}
+        dados={dados}
+        onAlterar={atualizarPainel}
+      />
+      </fieldset>
+      </div>
+
+      <div
+        id="cb-ferramenta-configuracao-motor"
+        hidden={subabas.configuracoes !== 'motor'}
+      >
+      <ConfiguracaoMotor
+        key={sessao.empresa_id}
+        sessao={sessao}
+        dados={dados}
+        bloqueado={
+          loteAtivo ||
+          aprovacaoAtiva ||
+          motorAtivo ||
+          conciliacaoAtiva ||
+          Boolean(itemClassificacao)
+        }
+        onAlterar={atualizarPainel}
+      />
+      </div>
+
+      </div>
+
+
+      <div
+
+        id="cb-area-financeira"
+          style={{ scrollMarginTop: 120 }}
+
+        hidden={
+          !classificacaoManualVisivel &&
+          !conciliacaoManualVisivel
+        }
+
+        className="space-y-4"
+
+      >
+
+        {conciliacaoManualVisivel && (
+
+          <div className="flex gap-1 rounded-xl
+            border bg-white p-1 xl:hidden">
+
+            {[
+              ['extrato', 'Movimentações'],
+              ['titulo', 'Títulos pagos'],
+            ].map(([id, nome]) => (
+
+              <button
+
+                key={id}
+
+                type="button"
+
+                disabled={navegacaoBloqueada}
+
+                aria-pressed={listaMobile === id}
+
+                onClick={() => setListaMobile(id)}
+
+                className={
+
+                  'flex-1 rounded-lg px-3 py-2.5 ' +
+                  'text-sm font-medium ' +
+                  'disabled:opacity-50 ' +
+
+                  (listaMobile === id
+
+                    ? 'bg-[#00365e] text-white'
+
+                    : 'text-slate-600 hover:bg-slate-50')
+
+                }
+
+              >
+
+                {nome}
+
+              </button>
+
+            ))}
+
+          </div>
+
+        )}
+
+        <div className={
+
+          conciliacaoManualVisivel
+
+            ? 'grid grid-cols-1 gap-4 xl:grid-cols-2'
+
+            : 'grid grid-cols-1 gap-4'
+
+        }>
+
+          <div className={
+
+            'min-w-0 ' +
+
+            (conciliacaoManualVisivel &&
+              listaMobile !== 'extrato'
+
+              ? 'hidden xl:block'
+
+              : '')
+
+          }>
 
         <ListaFinanceira
           sessao={sessao}
@@ -1814,6 +2514,26 @@ export default function PainelOperacional({
           onClassificar={abrirClassificacao}
         />
 
+          </div>
+
+          <div
+
+            hidden={!conciliacaoManualVisivel}
+
+            className={
+
+              'min-w-0 ' +
+
+              (listaMobile !== 'titulo'
+
+                ? 'hidden xl:block'
+
+                : '')
+
+            }
+
+          >
+
         <ListaFinanceira
           sessao={sessao}
           tipo="titulo"
@@ -1826,7 +2546,40 @@ export default function PainelOperacional({
           dados={dados}
         />
 
-      </div>
+          </div>
+
+        </div>
+
+        <div
+
+          hidden={!conciliacaoManualVisivel}
+
+          className="space-y-4"
+
+        >
+
+          <BarraSelecaoFinanceira
+
+            resumo={resumoSelecao}
+
+            bloqueado={navegacaoBloqueada}
+
+            onLimpar={limparSelecao}
+
+            onConferir={() => {
+
+              document
+                .getElementById('cb-confirmacao-manual')
+                ?.scrollIntoView({
+                  behavior: 'smooth',
+                  block: 'start',
+                });
+
+            }}
+
+          />
+
+
 
       <section className="rounded-xl border
         border-blue-200 bg-white p-4">
@@ -1843,6 +2596,7 @@ export default function PainelOperacional({
           <button
             type="button"
             onClick={limparSelecao}
+            disabled={navegacaoBloqueada}
             className="flex items-center gap-2 rounded-lg
               border px-3 py-2 text-sm"
           >
@@ -1952,7 +2706,36 @@ export default function PainelOperacional({
 
       </section>
 
-      <details className="rounded-xl border bg-white p-4">
+
+
+      <div
+        id="cb-confirmacao-manual"
+        hidden={false}
+      >
+      <ConciliacaoManual
+        key={`manual-${sessao.id}`}
+        sessao={sessao}
+        dados={dados}
+        selecionadosExtratos={extratosSelecionados}
+        selecionadosTitulos={titulosSelecionados}
+        bloqueado={
+          loteAtivo ||
+          aprovacaoAtiva ||
+          motorAtivo || historicoAtivo || tratamentoAtivo || Boolean(itemClassificacao)
+        }
+        onOcupado={setConciliacaoAtiva}
+        onConcluir={atualizarPainel}
+      />
+      </div>
+
+
+
+        </div>
+
+      </div>
+      <details
+        hidden={etapaAtiva !== 'configuracoes'}
+        className="rounded-xl border bg-white p-4">
 
         <summary className="cursor-pointer
           text-sm font-semibold text-blue-950">

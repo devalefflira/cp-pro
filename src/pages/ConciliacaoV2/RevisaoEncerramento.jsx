@@ -132,9 +132,10 @@ export default function RevisaoEncerramento({
   permissoes,
   bloqueado,
   onOcupado,
+  modo = 'revisao',
 }) {
 
-  const [aberto, setAberto] = useState(false);
+  const [aberto, setAberto] = useState(true);
   const [dados, setDados] = useState(null);
   const [carregando, setCarregando] = useState(false);
   const [ocupado, setOcupado] = useState(false);
@@ -149,6 +150,20 @@ export default function RevisaoEncerramento({
   const trava = useRef(false);
 
   const podeEditar = permissoes?.editar === true;
+
+  const modoEncerramento =
+    modo === 'encerramento';
+
+  useEffect(() => {
+
+    setAcao('');
+    setJustificativa('');
+    setCiente(false);
+    setAberto(true);
+
+  }, [modo]);
+
+
 
   useEffect(() => {
 
@@ -224,6 +239,14 @@ export default function RevisaoEncerramento({
 
   function preparar(novaAcao) {
 
+    if (
+      modoEncerramento
+        ? novaAcao !== 'concluir'
+        : novaAcao === 'concluir'
+    ) return;
+
+
+
     if (indisponivel || trava.current || !podeEditar) {
       return;
     }
@@ -238,6 +261,14 @@ export default function RevisaoEncerramento({
   async function executar(e) {
 
     e.preventDefault();
+
+    if (
+      modoEncerramento
+        ? acao !== 'concluir'
+        : acao === 'concluir'
+    ) return;
+
+
 
     if (
       trava.current ||
@@ -380,7 +411,11 @@ export default function RevisaoEncerramento({
             font-semibold text-blue-950">
 
             <ClipboardCheck size={20}/>
-            Revisão e encerramento
+            {modoEncerramento
+
+              ? 'Encerramento definitivo'
+
+              : 'Revisão da sessão'}
 
           </h3>
 
@@ -439,6 +474,23 @@ export default function RevisaoEncerramento({
           {dados && (
 
             <>
+
+              {modoEncerramento &&
+                sessao.status_sessao === 'em_andamento' && (
+
+                  <p className="rounded-lg border
+                    border-blue-200 bg-blue-50 p-3
+                    text-sm text-blue-900">
+
+                    Acesse a etapa 04 — Revisão para
+                    encaminhar a sessão antes do
+                    encerramento definitivo.
+
+                  </p>
+
+                )}
+
+
 
               <div className="grid grid-cols-2 gap-3">
 
@@ -579,7 +631,8 @@ export default function RevisaoEncerramento({
 
                 <div className="flex flex-wrap gap-2">
 
-                  {sessao.status_sessao === 'em_andamento' && (
+                  {!modoEncerramento &&
+                    sessao.status_sessao === 'em_andamento' && (
 
                     <button type="button"
                       className={botao +
@@ -596,7 +649,8 @@ export default function RevisaoEncerramento({
 
                   )}
 
-                  {sessao.status_sessao === 'em_revisao' && (
+                  {!modoEncerramento &&
+                    sessao.status_sessao === 'em_revisao' && (
 
                     <button type="button"
                       className={botao}
@@ -609,7 +663,8 @@ export default function RevisaoEncerramento({
 
                   )}
 
-                  {['em_andamento', 'em_revisao'].includes(
+                  {modoEncerramento &&
+                    ['em_andamento', 'em_revisao'].includes(
                     sessao.status_sessao
                   ) && (
 
