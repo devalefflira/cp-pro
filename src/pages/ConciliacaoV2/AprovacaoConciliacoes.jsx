@@ -1,5 +1,8 @@
+import ModalOperacional from './ModalOperacional';
+import ConfirmacaoOperacional, { useConfirmacaoOperacional } from './ConfirmacaoOperacional';
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -185,6 +188,11 @@ export default function AprovacaoConciliacoes({
 
 }) {
 
+  const confirmacaoUI =
+    useConfirmacaoOperacional();
+
+
+
   const [aberto, setAberto] = useState(false);
   const [config, setConfig] = useState(null);
   const [consultando, setConsultando] = useState(false);
@@ -232,7 +240,13 @@ export default function AprovacaoConciliacoes({
 
     chaveLote.current = null;
 
-  }, [resultado, sessao.id, sessao.versao]);
+  }, [
+    resultado,
+    sessao.empresa_id,
+    sessao.id,
+    sessao.versao,
+    sessao.status_sessao,
+  ]);
 
   const podeEditar =
     dados?.permissoes?.editar === true &&
@@ -484,6 +498,85 @@ export default function AprovacaoConciliacoes({
   }
 
 
+  const assinaturaConfirmacao = JSON.stringify({
+
+    empresa: sessao.empresa_id,
+
+    aberto,
+
+    consultando,
+
+    instituicao: sessao.instituicao_id,
+
+    conta: sessao.conta_bancaria_id,
+
+    inicio: sessao.periodo_inicio,
+
+    fim: sessao.periodo_fim,
+
+    moeda: sessao.moeda,
+
+    sessao: sessao.id,
+
+    versao: sessao.versao,
+
+    status: sessao.status_sessao,
+
+    versaoMotor: resultado?.versao_motor,
+
+    versaoConfiguracao:
+      resultado?.versao_configuracao,
+
+    config: config?.versao,
+
+    itens: itensSelecionados,
+
+    conferidos,
+
+    autorizado,
+
+    justificativa,
+
+    podeEditar,
+
+    coberturaCompleta,
+
+    loteValido,
+
+    todosConferidos,
+
+    resultadoIncerto,
+
+    bloqueado,
+
+    total,
+
+  });
+
+  const contextoConfirmacao = useRef(null);
+
+  useLayoutEffect(() => {
+
+    contextoConfirmacao.current = {
+
+      assinatura: assinaturaConfirmacao,
+
+      resultado,
+
+      config,
+
+    };
+
+    return () => {
+      contextoConfirmacao.current = null;
+    };
+
+  }, [
+    assinaturaConfirmacao,
+    resultado,
+    config,
+  ]);
+
   async function confirmar(evento) {
 
     evento.preventDefault();
@@ -492,6 +585,8 @@ export default function AprovacaoConciliacoes({
       trava.current ||
       bloqueado ||
       ocupado ||
+      !aberto ||
+      consultando ||
       resultadoIncerto ||
       !podeEditar ||
       !coberturaCompleta ||
@@ -502,7 +597,12 @@ export default function AprovacaoConciliacoes({
       justificativa.trim().length > 1500
     ) return;
 
-    if (!window.confirm(
+    const contextoAnterior =
+      contextoConfirmacao.current;
+
+    if (!contextoAnterior) return;
+
+    if (!await confirmacaoUI.solicitar(
       'Confirmar ' +
       itensSelecionados.length +
       ' conciliações financeiras?\n\n' +
@@ -511,6 +611,33 @@ export default function AprovacaoConciliacoes({
       '\n\nTodos os grupos serão processados ' +
       'em uma única transação.'
     )) return;
+
+    const contextoAtual =
+      contextoConfirmacao.current;
+
+    if (
+      !montado.current ||
+      trava.current ||
+      !contextoAtual ||
+      contextoAtual !== contextoAnterior ||
+      contextoAtual.assinatura !==
+        assinaturaConfirmacao
+    ) {
+
+      if (montado.current) {
+
+        setErro(
+          'O contexto da aprovação foi alterado. ' +
+          'Confira novamente os registros.'
+        );
+
+        setAutorizado(false);
+
+      }
+
+      return;
+
+    }
 
     if (!globalThis.crypto?.randomUUID) {
 
@@ -641,6 +768,8 @@ export default function AprovacaoConciliacoes({
 
         chaveLote.current = null;
 
+        setAberto(false);
+
         onConcluir?.(data);
 
       }
@@ -741,7 +870,7 @@ export default function AprovacaoConciliacoes({
           onClick={abrirPainel}
         >
 
-          {aberto ? 'Recolher' : 'Abrir aprovação coletiva'}
+          {aberto ? 'Aprovação aberta' : 'Abrir aprovação coletiva'}
 
         </button>
 
@@ -761,7 +890,80 @@ export default function AprovacaoConciliacoes({
 
       {aberto && (
 
-        <>
+        <ModalOperacional
+
+          titulo="Aprovação coletiva de conciliações"
+
+          tamanho="grande"
+
+          ocupado={
+            ocupado ||
+            consultando ||
+            Boolean(confirmacaoUI.confirmacao)
+          }
+
+          fecharComEscape={false}
+
+          rodape={
+
+            <div className="flex flex-wrap
+              items-center justify-between gap-2">
+
+              <p className="text-xs text-slate-500">
+
+                Até 20 sugestões por transação.
+
+              </p>
+
+              <button
+
+                type="button"
+
+                className={botao}
+
+                disabled={
+                  ocupado ||
+                  consultando ||
+                  Boolean(confirmacaoUI.confirmacao)
+                }
+
+                onClick={() => {
+
+                  if (
+                    !trava.current &&
+                    !ocupado &&
+                    !consultando &&
+                    !confirmacaoUI.confirmacao
+                  ) {
+
+                    setAberto(false);
+
+                  }
+
+                }}
+
+              >
+
+                Fechar aprovação
+
+              </button>
+
+            </div>
+
+          }
+
+        >
+
+          <h3 className="mb-4 flex items-center
+            gap-2 text-lg font-bold text-blue-950">
+
+            <ListChecks size={22}/>
+
+            Aprovação coletiva de conciliações
+
+          </h3>
+
+          <div className="space-y-4">
 
           {consultando && (
 
@@ -1277,9 +1479,21 @@ export default function AprovacaoConciliacoes({
 
           )}
 
-        </>
+          </div>
+
+        </ModalOperacional>
 
       )}
+
+
+      <ConfirmacaoOperacional
+
+        confirmacao={confirmacaoUI.confirmacao}
+
+        onResolver={confirmacaoUI.resolver}
+
+      />
+
 
     </section>
 

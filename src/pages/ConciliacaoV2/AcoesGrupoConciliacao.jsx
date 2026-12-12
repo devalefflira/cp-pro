@@ -1,3 +1,7 @@
+import ConfirmacaoOperacional, {
+  useConfirmacaoOperacional,
+  useContextoConfirmacao,
+} from './ConfirmacaoOperacional';
 import {
   useEffect,
   useRef,
@@ -80,6 +84,11 @@ export default function AcoesGrupoConciliacao({
 
 }) {
 
+  const confirmacaoUI =
+    useConfirmacaoOperacional();
+
+
+
   const [aberto, setAberto] = useState(false);
   const [justificativa, setJustificativa] = useState('');
   const [ciente, setCiente] = useState(false);
@@ -110,7 +119,14 @@ export default function AcoesGrupoConciliacao({
     setErro('');
     setRequerAtualizacao(false);
 
-  }, [grupo.id, grupo.versao, sessao.id, sessao.versao]);
+  }, [
+    grupo.id,
+    grupo.versao,
+    sessao.empresa_id,
+    sessao.id,
+    sessao.versao,
+    sessao.status_sessao,
+  ]);
 
 
   const podeOperar =
@@ -171,6 +187,61 @@ export default function AcoesGrupoConciliacao({
   }
 
 
+
+  const assinaturaOperacao = JSON.stringify({
+
+    empresa: sessao.empresa_id,
+
+    sessao: sessao.id,
+
+    versaoSessao: String(sessao.versao),
+
+    statusSessao: sessao.status_sessao,
+
+    instituicao: sessao.instituicao_id,
+
+    conta: sessao.conta_bancaria_id,
+
+    inicio: sessao.periodo_inicio,
+
+    fim: sessao.periodo_fim,
+
+    moeda: sessao.moeda,
+
+    grupo,
+
+    extratos,
+
+    titulos,
+
+    acao,
+
+    aberto,
+
+    justificativa,
+
+    ciente,
+
+    podeOperar,
+
+    integridade,
+
+    bloqueado,
+
+    requerAtualizacao,
+
+    totalExtratos,
+
+    totalTitulos,
+
+  });
+
+  const contextoConfirmacao =
+    useContextoConfirmacao(
+      assinaturaOperacao
+    );
+
+
   async function confirmar(evento) {
 
     evento.preventDefault();
@@ -187,7 +258,12 @@ export default function AcoesGrupoConciliacao({
       justificativa.trim().length > 1500
     ) return;
 
-    if (!window.confirm(
+    const contextoAnterior =
+      contextoConfirmacao.current;
+
+    if (!contextoAnterior) return;
+
+    if (!await confirmacaoUI.solicitar(
 
       reversao
 
@@ -200,6 +276,27 @@ export default function AcoesGrupoConciliacao({
           'O histórico será preservado.'
 
     )) return;
+
+    if (
+      !montado.current ||
+      trava.current ||
+      contextoConfirmacao.current !== contextoAnterior
+    ) {
+
+      if (montado.current) {
+
+        setErro(
+          'O contexto do agrupamento foi alterado. ' +
+          'Confira novamente o histórico.'
+        );
+
+        setCiente(false);
+
+      }
+
+      return;
+
+    }
 
     trava.current = true;
 
@@ -237,6 +334,18 @@ export default function AcoesGrupoConciliacao({
 
         throw new Error(
           'Grupo desatualizado. Atualize o histórico.'
+        );
+
+      }
+
+      if (
+        !montado.current ||
+        contextoConfirmacao.current !== contextoAnterior
+      ) {
+
+        throw new Error(
+          'O contexto do agrupamento foi alterado ' +
+          'durante a consulta.'
         );
 
       }
@@ -676,6 +785,16 @@ export default function AcoesGrupoConciliacao({
         </form>
 
       )}
+
+
+      <ConfirmacaoOperacional
+
+        confirmacao={confirmacaoUI.confirmacao}
+
+        onResolver={confirmacaoUI.resolver}
+
+      />
+
 
     </section>
 

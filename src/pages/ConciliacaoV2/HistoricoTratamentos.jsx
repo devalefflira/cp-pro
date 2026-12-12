@@ -1,3 +1,4 @@
+import ModalOperacional from './ModalOperacional';
 import { useState, useRef, useEffect } from 'react';
 import {
   History, Undo2, Loader2,
@@ -135,13 +136,8 @@ export default function HistoricoTratamentos({
       referencia.trim().length > 1000
     ) return;
 
-    if (!window.confirm(
-      'Revogar o tratamento desta movimentação?\n\n' +
-      item.descricao_original + '\n' +
-      moeda(item.valor) + '\n\n' +
-      'O histórico será preservado e o tratamento ' +
-      'voltará a ficar pendente.'
-    )) return;
+    // O formulario modal constitui a confirmacao explicita.
+    // Preservar as validacoes e a trava financeira abaixo.
 
     trava.current = true;
     setOcupado(true);
@@ -251,6 +247,7 @@ export default function HistoricoTratamentos({
               setReferencia('');
               setCiente(false);
               setErro('');
+              setAberto(false);
               setRevogando(true);
             }}
           >
@@ -270,7 +267,15 @@ export default function HistoricoTratamentos({
       )}
 
       {revogando && (
-        <form
+  <ModalOperacional
+    titulo="Revogar tratamento financeiro"
+    tamanho="medio"
+    ocupado={ocupado}
+    fecharComEscape={false}
+  >
+    <div className="space-y-3">
+
+<form
           onSubmit={confirmarRevogacao}
           className="space-y-3 rounded-lg
             border border-amber-200 bg-amber-50 p-3"
@@ -366,10 +371,96 @@ export default function HistoricoTratamentos({
           </button>
 
         </form>
+
+
+      {erro && (
+
+        <p role="alert"
+
+          className="rounded-lg bg-red-50
+            p-3 text-sm text-red-800">
+
+          {erro}
+
+        </p>
+
       )}
 
-      {aberto && (
-        <div className="space-y-3 border-t pt-3">
+
+    </div>
+  </ModalOperacional>
+)}
+
+
+      {aberto && !revogando && (
+
+        <ModalOperacional
+
+          titulo="Histórico do tratamento"
+
+          tamanho="grande"
+
+          ocupado={ocupado}
+
+          fecharComEscape={!ocupado}
+
+          onSolicitarFechamento={() => {
+
+            if (!ocupado) setAberto(false);
+
+          }}
+
+          rodape={
+
+            <div className="flex justify-end">
+
+              <button
+
+                type="button"
+
+                className={botao}
+
+                disabled={ocupado}
+
+                onClick={() => setAberto(false)}
+
+              >
+
+                Fechar histórico
+
+              </button>
+
+            </div>
+
+          }
+
+        >
+
+          <header className="space-y-2 rounded-xl
+            border bg-slate-50 p-4">
+
+            <h3 className="text-lg font-bold
+              text-blue-950">
+
+              Histórico do tratamento
+
+            </h3>
+
+            <p className="break-words text-sm">
+
+              {item.descricao_original}
+
+            </p>
+
+            <p className="font-semibold">
+
+              {moeda(item.valor)}
+
+            </p>
+
+          </header>
+
+          <div className="space-y-3 border-t pt-3">
 
           <h4 className="font-semibold text-blue-950">
             Histórico de eventos
@@ -483,8 +574,12 @@ export default function HistoricoTratamentos({
 
           </div>
         </div>
+
+        </ModalOperacional>
+
       )}
 
     </section>
+
   );
 }

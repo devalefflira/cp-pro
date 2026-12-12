@@ -1,3 +1,4 @@
+import ModalOperacional from './ModalOperacional';
 import { useEffect, useRef, useState } from 'react';
 
 import {
@@ -886,7 +887,15 @@ export default function AprovacaoSugestoes({
           )}
 
           {confirmacao && (
-            <form
+  <ModalOperacional
+    titulo="Aprovar classificações sugeridas"
+    tamanho="medio"
+    ocupado={ocupado}
+    fecharComEscape={false}
+  >
+    <div className="space-y-3">
+
+<form
               onSubmit={aprovar}
               className="space-y-4 rounded-xl
                 border border-amber-200 bg-amber-50 p-4"
@@ -982,7 +991,94 @@ export default function AprovacaoSugestoes({
               </div>
 
             </form>
+
+      {erro && (
+
+        <p role="alert" className="rounded-lg
+          bg-red-50 p-3 text-sm text-red-800">
+
+          {erro}
+
+        </p>
+
+      )}
+
+      {ocupado && (
+
+        <div role="status"
+          className="space-y-2 rounded-xl
+            border bg-blue-50 p-4">
+
+          <p className="flex items-center gap-2
+            text-sm font-medium text-blue-950">
+
+            <Loader2 size={18}
+              className="animate-spin"/>
+
+            Processando aprovações...
+
+          </p>
+
+          {resultado && (
+
+            <>
+
+              <p className="text-lg font-bold">
+
+                {resultado.aprovados}
+                {' / '}
+                {resultado.total}
+
+              </p>
+
+              <div className="h-3 overflow-hidden
+                rounded-full bg-slate-200">
+
+                <div className="h-full rounded-full
+                  bg-emerald-700 transition-all"
+
+                  style={{
+
+                    width: `${
+                      resultado.total
+
+                        ? resultado.aprovados /
+                          resultado.total * 100
+
+                        : 0
+
+                    }%`,
+
+                  }}
+
+                />
+
+              </div>
+
+              <p className="text-xs">
+
+                {resultado.lotes} lote(s) confirmado(s).
+
+              </p>
+
+            </>
+
           )}
+
+          <p className="text-xs text-blue-900">
+
+            Não feche a página durante a execução.
+
+          </p>
+
+        </div>
+
+      )}
+
+
+    </div>
+  </ModalOperacional>
+)}
 
           {ocupado && (
             <p className="flex items-center gap-2

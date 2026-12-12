@@ -1,3 +1,4 @@
+import ModalOperacional from './ModalOperacional';
 import { useEffect, useRef, useState } from 'react';
 
 import {
@@ -54,6 +55,11 @@ export default function ClassificacaoLote({
   onOcupado,
 }) {
   const [aberto, setAberto] = useState(false);
+
+  const [confirmarExecucao, setConfirmarExecucao] =
+    useState(false);
+
+
   const [consultando, setConsultando] = useState(false);
   const [executando, setExecutando] = useState(false);
   const [total, setTotal] = useState(null);
@@ -160,6 +166,38 @@ export default function ClassificacaoLote({
     }
   }
 
+  useEffect(() => {
+
+    setConfirmarExecucao(false);
+
+  }, [
+
+    sessao.empresa_id,
+
+    sessao.id,
+
+    sessao.versao,
+
+    sessao.status_sessao,
+
+    sessao.instituicao_id,
+
+    sessao.periodo_inicio,
+
+    sessao.periodo_fim,
+
+    total,
+
+    regras,
+
+    bloqueado,
+
+    podeEditar,
+
+    aberto,
+
+  ]);
+
   async function executar() {
     if (
       !podeEditar ||
@@ -173,17 +211,9 @@ export default function ClassificacaoLote({
       return;
     }
 
-    const confirmado = window.confirm(
-      'Iniciar classificação em lote?\n\n' +
-      'Banco: ' + (banco?.nome || 'Selecionado') + '\n' +
-      'Período: ' + sessao.periodo_inicio +
-      ' a ' + sessao.periodo_fim + '\n\n' +
-      'A operação abrange todas as contas desta ' +
-      'instituição no período informado.\n\n' +
-      'Classificações confirmadas serão preservadas.'
-    );
+    if (!confirmarExecucao) return;
 
-    if (!confirmado) return;
+    setConfirmarExecucao(false);
 
     trava.current = true;
     interrupcao.current = false;
@@ -389,15 +419,74 @@ export default function ClassificacaoLote({
           className={botao}
           onClick={() => setAberto(v => !v)}
         >
-          {aberto ? 'Recolher' : 'Classificar em lote'}
+          Classificar em lote
         </button>
 
       </div>
 
-      {aberto && (
-        <>
 
-          <div className="rounded-lg bg-slate-50 p-3
+      {aberto && (
+
+        <ModalOperacional
+
+          titulo="Classificação em lote"
+
+          tamanho="grande"
+
+          ocupado={executando || consultando}
+
+          fecharComEscape={false}
+
+          rodape={
+
+            <div className="flex flex-wrap
+              items-center justify-between gap-3">
+
+              <p className="text-xs text-slate-500">
+                Processamento sequencial: até 50 registros por lote.
+              </p>
+
+              <button
+
+                type="button"
+
+                disabled={executando || consultando}
+
+                className={botao}
+
+                onClick={() => {
+
+                  if (
+                    trava.current ||
+                    (executando || consultando)
+                  ) return;
+
+                  setAberto(false);
+
+                }}
+
+              >
+
+                Fechar
+
+              </button>
+
+            </div>
+
+          }
+
+        >
+
+          <div className="space-y-4">
+
+            <h3 className="text-lg font-bold
+              text-blue-950">
+
+              Classificação em lote
+
+            </h3>
+
+            <div className="rounded-lg bg-slate-50 p-3
             text-sm text-slate-700">
 
             <p className="font-semibold">
@@ -478,12 +567,14 @@ export default function ClassificacaoLote({
                 regras === null ||
                 regras <= 0
               }
-              onClick={executar}
+              onClick={() =>
+                setConfirmarExecucao(true)
+              }
               className={botao +
                 ' bg-[#00365e] text-white'}
             >
               <Play size={16}/>
-              Iniciar processamento
+              Revisar processamento
             </button>
 
             {executando && (
@@ -500,6 +591,102 @@ export default function ClassificacaoLote({
             )}
 
           </div>
+
+
+          {confirmarExecucao && !executando && (
+
+            <section className="space-y-3 rounded-xl
+              border border-amber-200 bg-amber-50 p-4">
+
+              <h4 className="font-semibold
+                text-amber-950">
+
+                Confirmar classificação em lote
+
+              </h4>
+
+              <p className="text-sm text-amber-900">
+
+                Instituição:
+                {' '}{banco?.nome || 'Selecionada'}
+
+              </p>
+
+              <p className="text-sm">
+
+                Período:
+                {' '}{sessao.periodo_inicio}
+                {' a '}{sessao.periodo_fim}
+
+              </p>
+
+              <p className="text-sm">
+
+                Universo estimado:
+                {' '}{numero(total)} registro(s).
+
+              </p>
+
+              <p className="text-sm text-amber-900">
+
+                A operação abrange todas as contas
+                desta instituição no período,
+                dentro da empresa atual.
+
+                Classificações confirmadas
+                serão preservadas.
+
+              </p>
+
+              <div className="flex flex-wrap gap-2">
+
+                <button
+
+                  type="button"
+
+                  className={botao}
+
+                  onClick={() =>
+                    setConfirmarExecucao(false)
+                  }
+
+                >
+
+                  Cancelar
+
+                </button>
+
+                <button
+
+                  type="button"
+
+                  className={botao +
+                    ' bg-[#00365e] text-white'}
+
+                  disabled={
+
+                    !podeEditar ||
+                    bloqueado ||
+                    executando ||
+                    consultando ||
+                    !(total > 0) ||
+                    !(regras > 0)
+
+                  }
+
+                  onClick={executar}
+
+                >
+
+                  Confirmar processamento
+
+                </button>
+
+              </div>
+
+            </section>
+
+          )}
 
           {executando && (
             <p className="rounded-lg bg-blue-50
@@ -627,9 +814,15 @@ export default function ClassificacaoLote({
             confirmada por esta operação.
           </p>
 
-        </>
+
+
+          </div>
+
+        </ModalOperacional>
+
       )}
 
     </section>
+
   );
 }

@@ -1,3 +1,4 @@
+import ModalOperacional from './ModalOperacional';
 import {
   useEffect,
   useMemo,
@@ -945,21 +946,8 @@ function ValidacaoIndividual({
     ) return;
 
 
-    if (!window.confirm(
-
-      'Confirmar tratamento financeiro?\n\n' +
-
-      item.descricao_original +
-
-      '\n\nValor: ' +
-
-      moeda(item.centavos / 100) +
-
-      '\n\nA validação será registrada no histórico ' +
-
-      'e não modificará os saldos financeiros.'
-
-    )) return;
+    // O formulario modal constitui a confirmacao explicita.
+    // Preservar as validacoes e a trava financeira abaixo.
 
 
     trava.current = true;
@@ -1587,8 +1575,15 @@ function ValidacaoIndividual({
 
 
       {aberto && (
+  <ModalOperacional
+    titulo="Validar tratamento financeiro"
+    tamanho="medio"
+    ocupado={ocupado}
+    fecharComEscape={false}
+  >
+    <div className="space-y-3">
 
-        <form
+<form
 
           onSubmit={confirmar}
 
@@ -1909,7 +1904,24 @@ function ValidacaoIndividual({
 
         </form>
 
+
+      {erro && (
+
+        <p role="alert"
+
+          className="rounded-lg bg-red-50
+            p-3 text-sm text-red-800">
+
+          {erro}
+
+        </p>
+
       )}
+
+
+    </div>
+  </ModalOperacional>
+)}
 
     </section>
 

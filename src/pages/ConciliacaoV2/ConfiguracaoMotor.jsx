@@ -1,3 +1,4 @@
+import ModalOperacional from './ModalOperacional';
 import { useEffect, useRef, useState } from 'react';
 
 import {
@@ -47,6 +48,16 @@ export default function ConfiguracaoMotor({
   onAlterar,
 }) {
   const [aberto, setAberto] = useState(false);
+
+  const [ciente, setCiente] = useState(false);
+
+  const [descartarAoFechar, setDescartarAoFechar] =
+    useState(false);
+
+  const [requerRecarga, setRequerRecarga] =
+    useState(false);
+
+
   const [original, setOriginal] = useState(null);
   const [formulario, setFormulario] = useState(null);
   const [ocupado, setOcupado] = useState(false);
@@ -68,6 +79,36 @@ export default function ConfiguracaoMotor({
     };
   }, []);
 
+  const alterado = Boolean(
+    original &&
+    formulario &&
+    JSON.stringify(original) !==
+      JSON.stringify(formulario)
+  );
+
+  const contextoValido =
+    original?.empresa_id === sessao.empresa_id &&
+    formulario?.empresa_id === sessao.empresa_id;
+
+  function fecharPainel() {
+
+    if (trava.current || ocupado) return;
+
+    if (alterado) {
+
+      setDescartarAoFechar(true);
+      setCiente(false);
+
+      return;
+
+    }
+
+    setAberto(false);
+    setDescartarAoFechar(false);
+    setCiente(false);
+
+  }
+
   async function carregar() {
     if (trava.current || bloqueado) return;
 
@@ -75,6 +116,8 @@ export default function ConfiguracaoMotor({
     setOcupado(true);
     setErro('');
     setSucesso('');
+    setCiente(false);
+    setDescartarAoFechar(false);
 
     try {
       const { data, error } = await supabase
@@ -95,6 +138,7 @@ export default function ConfiguracaoMotor({
       if (montado.current) {
         setOriginal(data);
         setFormulario({ ...data });
+        setRequerRecarga(false);
       }
 
     } catch (e) {
@@ -117,6 +161,9 @@ export default function ConfiguracaoMotor({
       return;
     }
 
+    setCiente(false);
+    setDescartarAoFechar(false);
+
     setFormulario(atual => ({
       ...atual,
       [chave]: valor,
@@ -127,7 +174,7 @@ export default function ConfiguracaoMotor({
 
   function abrirPainel() {
     if (aberto) {
-      setAberto(false);
+      fecharPainel();
       return;
     }
 
@@ -142,6 +189,10 @@ export default function ConfiguracaoMotor({
       !administrador ||
       !original ||
       !formulario ||
+      !contextoValido ||
+      !ciente ||
+      descartarAoFechar ||
+      requerRecarga ||
       trava.current ||
       bloqueado
     ) {
@@ -193,13 +244,10 @@ export default function ConfiguracaoMotor({
       return;
     }
 
-    if (!window.confirm(
-      'Salvar a configuração do motor?\n\n' +
-      'A alteração vale para toda a empresa atual, ' +
-      'não somente para esta sessão bancária.'
-    )) {
-      return;
-    }
+    // A ciencia registrada no formulario modal
+    // substitui a confirmacao nativa.
+
+    setCiente(false);
 
     trava.current = true;
     setOcupado(true);
@@ -246,6 +294,10 @@ export default function ConfiguracaoMotor({
 
     } catch (e) {
       if (montado.current) {
+
+        setRequerRecarga(true);
+        setCiente(false);
+
         setErro(
           e.code === '40001'
             ? 'Configuração desatualizada. Recarregue antes de salvar.'
@@ -314,15 +366,65 @@ export default function ConfiguracaoMotor({
           disabled={ocupado || bloqueado}
           onClick={abrirPainel}
         >
-          {aberto ? 'Recolher' : 'Configurar motor'}
+          Configurar motor
         </button>
 
       </div>
 
-      {aberto && (
-        <>
 
-          <p className="rounded-lg bg-blue-50
+      {aberto && (
+
+        <ModalOperacional
+
+          titulo="Configuração do motor inteligente"
+
+          tamanho="grande"
+
+          ocupado={ocupado}
+
+          fecharComEscape={false}
+
+          rodape={
+            <div className="flex flex-wrap
+              items-center justify-between gap-2">
+
+              <p className="text-xs text-slate-500">
+
+                {alterado
+                  ? 'Existem alterações não salvas.'
+                  : 'Configuração da empresa atual.'}
+
+              </p>
+
+              <button type="button"
+
+                className={botao}
+
+                disabled={ocupado}
+
+                onClick={fecharPainel}
+
+              >
+
+                Fechar configuração
+
+              </button>
+
+            </div>
+}
+
+        >
+
+          <div className="space-y-4">
+
+            <h3 className="text-lg font-bold
+              text-blue-950">
+
+              Configuração do motor inteligente
+
+            </h3>
+
+            <p className="rounded-lg bg-blue-50
             p-3 text-xs text-blue-900">
             Configuração compartilhada por todos os bancos
             e sessões da empresa operacional atual.
@@ -330,7 +432,12 @@ export default function ConfiguracaoMotor({
 
           <button
             type="button"
-            disabled={ocupado || bloqueado}
+            disabled={
+              ocupado ||
+              bloqueado ||
+              descartarAoFechar ||
+              (alterado && !requerRecarga)
+            }
             className={botao}
             onClick={carregar}
           >
@@ -364,7 +471,78 @@ export default function ConfiguracaoMotor({
             <Loader2 className="animate-spin text-blue-900"/>
           )}
 
-          {formulario && (
+
+          {descartarAoFechar && (
+
+            <div role="alert"
+              className="space-y-3 rounded-xl
+                border border-amber-200
+                bg-amber-50 p-4">
+
+              <h4 className="font-semibold
+                text-amber-950">
+
+                Existem alterações não salvas
+
+              </h4>
+
+              <p className="text-sm text-amber-900">
+
+                Deseja descartar os parâmetros
+                modificados e fechar a configuração?
+
+              </p>
+
+              <div className="flex flex-wrap gap-2">
+
+                <button type="button"
+
+                  className={botao}
+
+                  onClick={() =>
+                    setDescartarAoFechar(false)
+                  }
+
+                >
+
+                  Continuar editando
+
+                </button>
+
+                <button type="button"
+
+                  className={botao +
+                    ' border-red-200 text-red-700'}
+
+                  disabled={ocupado}
+
+                  onClick={() => {
+
+                    if (trava.current) return;
+
+                    setFormulario({ ...original });
+                    setCiente(false);
+                    setDescartarAoFechar(false);
+                    setAberto(false);
+
+                  }}
+
+                >
+
+                  Descartar e fechar
+
+                </button>
+
+              </div>
+
+            </div>
+
+          )}
+
+          {formulario &&
+            contextoValido && (
+
+
             <form onSubmit={salvar} className="space-y-4">
 
               <p className="text-xs text-slate-500">
@@ -377,7 +555,11 @@ export default function ConfiguracaoMotor({
 
               <fieldset
                 disabled={
-                  !administrador || ocupado || bloqueado
+                  !administrador ||
+                  ocupado ||
+                  bloqueado ||
+                  requerRecarga ||
+                  descartarAoFechar
                 }
                 className="space-y-4"
               >
@@ -483,10 +665,47 @@ export default function ConfiguracaoMotor({
 
                 </div>
 
+
+                <label className="flex items-start
+                  gap-3 rounded-xl border
+                  border-amber-200 bg-amber-50 p-4">
+
+                  <input
+
+                    type="checkbox"
+
+                    checked={ciente}
+
+                    onChange={e =>
+                      setCiente(e.target.checked)
+                    }
+
+                    className="mt-1"
+
+                  />
+
+                  <span className="text-sm
+                    text-amber-950">
+
+                    Confirmo os parâmetros informados
+                    e estou ciente de que a alteração
+                    valerá para toda a empresa atual,
+                    abrangendo todos os seus bancos
+                    e sessões.
+
+                  </span>
+
+                </label>
+
                 <div className="flex flex-wrap gap-2">
 
                   <button
                     type="submit"
+                    disabled={
+                      !ciente ||
+                      !contextoValido ||
+                      requerRecarga
+                    }
                     className={botao +
                       ' bg-[#00365e] text-white'}
                   >
@@ -499,6 +718,7 @@ export default function ConfiguracaoMotor({
                     className={botao}
                     onClick={() => {
                       setFormulario({ ...original });
+                      setCiente(false);
                       setErro('');
                       setSucesso('');
                     }}
@@ -519,9 +739,15 @@ export default function ConfiguracaoMotor({
             </form>
           )}
 
-        </>
+
+
+          </div>
+
+        </ModalOperacional>
+
       )}
 
     </section>
+
   );
 }

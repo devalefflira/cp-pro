@@ -1,3 +1,4 @@
+import ModalOperacional from './ModalOperacional';
 import {
   useEffect,
   useRef,
@@ -1583,15 +1584,25 @@ export default function HistoricoConciliacoes({
                       }
                     >
 
-                      {detalhe === item.grupo_id
-                        ? 'Recolher detalhes'
-                        : 'Consultar detalhes'}
+                      Consultar detalhes
 
                     </button>
 
                     {detalhe === item.grupo_id && (
 
-                      <DetalhesGrupo
+                      <ModalOperacional
+
+                        titulo="Detalhes da conciliação"
+
+                        tamanho="grande"
+
+                        ocupado={operacaoAtiva || bloqueado}
+
+                        fecharComEscape={false}
+
+                      >
+
+                        <DetalhesGrupo
 
                         key={`detalhe-${item.grupo_id}`}
 
@@ -1609,6 +1620,8 @@ export default function HistoricoConciliacoes({
                         }}
 
                       />
+
+                      </ModalOperacional>
 
                     )}
 

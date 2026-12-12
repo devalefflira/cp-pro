@@ -1,3 +1,4 @@
+import ModalOperacional from './ModalOperacional';
 import { useMemo, useRef, useState } from 'react';
 
 import {
@@ -298,19 +299,8 @@ export default function ValidacaoColetivaTratamentos({
     ) return;
 
 
-    if (!window.confirm(
-
-      `Validar ${quantidade} movimentações?\n\n` +
-
-      `Créditos: ${moeda(creditos / 100)}\n` +
-
-      `Débitos: ${moeda(debitos / 100)}\n\n` +
-
-      'A operação será executada integralmente ' +
-
-      'e não alterará os saldos financeiros.'
-
-    )) return;
+    // O formulario modal constitui a confirmacao explicita.
+    // Preservar as validacoes e a trava financeira abaixo.
 
 
     trava.current = true;
@@ -634,18 +624,76 @@ export default function ValidacaoColetivaTratamentos({
 
         >
 
-          {aberto ? 'Recolher' : 'Selecionar movimentações'}
+          Selecionar movimentações
 
         </button>
 
       </div>
 
 
+
       {aberto && (
 
-        <>
+        <ModalOperacional
 
-          {erro && (
+          titulo="Validação coletiva de tratamentos"
+
+          tamanho="grande"
+
+          ocupado={ocupado}
+
+          fecharComEscape={false}
+
+          rodape={
+
+            <div className="flex flex-wrap
+              items-center justify-between gap-3">
+
+              <p className="text-xs text-slate-500">
+                De 2 a 50 movimentações. Conferência individual obrigatória.
+              </p>
+
+              <button
+
+                type="button"
+
+                disabled={ocupado}
+
+                className={botao}
+
+                onClick={() => {
+
+                  if (
+                    trava.current ||
+                    (ocupado)
+                  ) return;
+
+                  setAberto(false);
+
+                }}
+
+              >
+
+                Fechar
+
+              </button>
+
+            </div>
+
+          }
+
+        >
+
+          <div className="space-y-4">
+
+            <h3 className="text-lg font-bold
+              text-blue-950">
+
+              Validação coletiva de tratamentos
+
+            </h3>
+
+            {erro && (
 
             <p role="alert"
               className="flex items-start gap-2
@@ -1114,11 +1162,16 @@ export default function ValidacaoColetivaTratamentos({
 
           </p>
 
-        </>
+
+
+          </div>
+
+        </ModalOperacional>
 
       )}
 
     </section>
+
 
   );
 

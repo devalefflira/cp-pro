@@ -1,3 +1,4 @@
+import ModalOperacional from './ModalOperacional';
 import { useEffect, useRef, useState } from 'react';
 
 import {
@@ -290,6 +291,9 @@ function CartaoSugestao({
   podeRevisar,
   bloqueado,
   onRevisar,
+  onDetalhes,
+  resumido = false,
+  somenteConsulta = false,
 }) {
   const conflito = item.possui_conflito === true;
 
@@ -354,6 +358,104 @@ function CartaoSugestao({
         />
 
       </div>
+
+
+      {resumido && (
+
+        <div className="grid grid-cols-2
+          gap-3 rounded-lg bg-slate-50 p-3
+          sm:grid-cols-4">
+
+          <div>
+            <p className="text-xs text-slate-500">
+              Valor
+            </p>
+            <p className="font-bold text-blue-950">
+              {moeda(item.valor_total)}
+            </p>
+          </div>
+
+          <div>
+            <p className="text-xs text-slate-500">
+              Extratos
+            </p>
+            <p className="font-semibold">
+              {item.extratos.length}
+            </p>
+          </div>
+
+          <div>
+            <p className="text-xs text-slate-500">
+              Títulos
+            </p>
+            <p className="font-semibold">
+              {item.titulos.length}
+            </p>
+          </div>
+
+          <div>
+            <p className="text-xs text-slate-500">
+              Conflitos
+            </p>
+            <p className={
+              conflito
+                ? 'font-semibold text-red-700'
+                : 'font-semibold text-slate-800'
+            }>
+              {numero(item.quantidade_conflitos)}
+            </p>
+          </div>
+
+        </div>
+
+      )}
+
+      {resumido && (
+
+        <div className="grid gap-2 text-xs
+          text-slate-600 md:grid-cols-2">
+
+          <p className="break-words">
+            <strong>Extrato: </strong>
+
+            {extratos[item.extratos[0]]
+              ?.descricao_original ||
+              'Consultar registros'}
+
+            {item.extratos.length > 1 &&
+              ` (+${item.extratos.length - 1})`}
+          </p>
+
+          <p className="break-words">
+            <strong>Fornecedor: </strong>
+
+            {titulos[item.titulos[0]]
+              ?.fornecedor_nome ||
+              'Consultar registros'}
+
+            {item.titulos.length > 1 &&
+              ` (+${item.titulos.length - 1})`}
+          </p>
+
+        </div>
+
+      )}
+
+      {resumido && alerta && (
+
+        <p className="rounded-lg bg-amber-50
+          p-2 text-xs text-amber-900">
+
+          Confira os conflitos, a cobertura
+          da pesquisa e as contas atribuídas.
+
+        </p>
+
+      )}
+
+      {!resumido && (
+
+        <>
 
       <div className="grid gap-3 lg:grid-cols-2">
 
@@ -572,6 +674,36 @@ function CartaoSugestao({
         Nenhum vínculo financeiro foi gravado.
       </p>
 
+
+
+        </>
+
+      )}
+
+      {resumido && (
+
+        <button
+
+          type="button"
+
+          disabled={bloqueado}
+
+          className={botao}
+
+          onClick={() => onDetalhes?.(item)}
+
+        >
+
+          <Search size={16}/>
+
+          Consultar detalhes
+
+        </button>
+
+      )}
+
+      {!somenteConsulta && (
+
       <button
         type="button"
         disabled={
@@ -586,6 +718,10 @@ function CartaoSugestao({
         <Search size={16}/>
         Revisar e conciliar
       </button>
+
+      )}
+
+
 
       {item.todos_titulos_com_conta !== true && (
         <p className="text-xs text-amber-700">
@@ -609,6 +745,22 @@ export default function MotorSugestoes({
   const [aberto, setAberto] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [resultado, setResultado] = useState(null);
+
+  const [detalheSugestao, setDetalheSugestao] =
+    useState(null);
+
+  const sugestaoConsultada =
+    detalheSugestao?.empresaId === sessao.empresa_id &&
+    detalheSugestao?.sessaoId === sessao.id &&
+    detalheSugestao?.versao === sessao.versao
+
+      ? resultado?.resultados?.find(
+          item => item.id === detalheSugestao.id
+        )
+
+      : null;
+
+
 
   const [revisaoAssistida, setRevisaoAssistida] =
     useState(null);
@@ -654,6 +806,7 @@ export default function MotorSugestoes({
     setExtratos({});
     setTitulos({});
     setRevisaoAssistida(null);
+    setDetalheSugestao(null);
     setPagina(0);
     setErro('');
 
@@ -1220,7 +1373,80 @@ export default function MotorSugestoes({
 
           )}
 
+          {sugestaoConsultada &&
+              !revisaoAssistida && (
+
+            <ModalOperacional
+
+              titulo="Detalhes da correspondência"
+
+              tamanho="grande"
+
+              fecharComEscape
+
+              onSolicitarFechamento={() =>
+                setDetalheSugestao(null)
+              }
+
+              rodape={
+
+                <div className="flex justify-end">
+
+                  <button
+
+                    type="button"
+
+                    className={botao}
+
+                    onClick={() =>
+                      setDetalheSugestao(null)
+                    }
+
+                  >
+
+                    Fechar detalhes
+
+                  </button>
+
+                </div>
+
+              }
+
+            >
+
+              <CartaoSugestao
+
+                item={sugestaoConsultada}
+
+                extratos={extratos}
+
+                titulos={titulos}
+
+                podeRevisar={false}
+
+                bloqueado={false}
+
+                somenteConsulta
+
+              />
+
+            </ModalOperacional>
+
+          )}
+
           {revisaoAssistida && (
+
+            <ModalOperacional
+
+              titulo="Revisar e conciliar sugestão"
+
+              tamanho="grande"
+
+              ocupado={assistidaAtiva}
+
+              fecharComEscape={false}
+
+            >
 
             <section className="space-y-3 rounded-xl
               border border-blue-200 bg-slate-50 p-4">
@@ -1268,6 +1494,22 @@ export default function MotorSugestoes({
                 </p>
               )}
 
+              <CartaoSugestao
+
+                item={revisaoAssistida.candidato}
+
+                extratos={extratos}
+
+                titulos={titulos}
+
+                podeRevisar={false}
+
+                bloqueado={assistidaAtiva}
+
+                somenteConsulta
+
+              />
+
               <ConciliacaoManual
 
                 key={
@@ -1309,9 +1551,11 @@ export default function MotorSugestoes({
 
             </section>
 
+            </ModalOperacional>
+
           )}
 
-          {resultado && !revisaoAssistida && (
+          {resultado && (
 
             <AprovacaoConciliacoes
               sessao={sessao}
@@ -1322,7 +1566,9 @@ export default function MotorSugestoes({
               bloqueado={
                 bloqueado ||
                 ocupado ||
-                assistidaAtiva
+                assistidaAtiva ||
+                !!revisaoAssistida ||
+                !!sugestaoConsultada
               }
               onOcupado={controlarConfirmacao}
               onConcluir={concluirLote}
@@ -1330,7 +1576,7 @@ export default function MotorSugestoes({
 
           )}
 
-          {resultado && !revisaoAssistida && (
+          {resultado && (
             <>
 
               <div className="flex items-center gap-2
@@ -1539,6 +1785,22 @@ export default function MotorSugestoes({
                         assistidaAtiva ||
                         !!revisaoAssistida
                       }
+                      resumido
+
+                      onDetalhes={item =>
+                        setDetalheSugestao({
+
+                          id: item.id,
+
+                          empresaId: sessao.empresa_id,
+
+                          sessaoId: sessao.id,
+
+                          versao: sessao.versao,
+
+                        })
+                      }
+
                       onRevisar={revisarSugestao}
                     />
                   ))}

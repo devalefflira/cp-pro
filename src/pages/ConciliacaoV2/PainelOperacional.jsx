@@ -1,3 +1,4 @@
+import ModalOperacional from './ModalOperacional';
 import TourInterativo from './TourInterativo';
 import AssistenteConciliacao from './AssistenteConciliacao';
 import { WandSparkles as IconeGuiaCPPRO } from 'lucide-react';
@@ -9,6 +10,8 @@ import NavegacaoEtapas from './NavegacaoEtapas';
 import {
   useEffect,
   useMemo,
+  useRef,
+  useLayoutEffect,
   useState,
 } from 'react';
 
@@ -285,6 +288,7 @@ function useRegistros(sessao, tipo, atualizacao) {
   return {
     pagina, setPagina,
     busca, setBusca,
+    termo,
     filtro,
     setFiltro: valor => {
       setPagina(0);
@@ -305,12 +309,182 @@ function useRegistros(sessao, tipo, atualizacao) {
 }
 
 
+
+function chaveClassificacao(sessao) {
+
+  return JSON.stringify([
+    sessao.empresa_id,
+    sessao.id,
+    String(sessao.versao),
+    sessao.status_sessao,
+    sessao.instituicao_id,
+    sessao.conta_bancaria_id,
+    sessao.periodo_inicio,
+    sessao.periodo_fim,
+    sessao.moeda,
+  ]);
+
+}
+
+function elegivelClassificacao(item) {
+
+  return Boolean(
+    item?.extrato_transacao_id &&
+    item.ativo === true &&
+    item.status_identificacao === 'confirmada' &&
+    item.valor_alocado != null &&
+    Number(item.valor_alocado) === 0
+  );
+
+}
+
+function consultarEscopoClassificacao(sessao) {
+
+  return supabase
+    .from('cb_vw_saldos_extratos')
+    .select('*')
+    .eq('empresa_id', sessao.empresa_id)
+    .eq('instituicao_id', sessao.instituicao_id)
+    .eq('conta_bancaria_id', sessao.conta_bancaria_id)
+    .eq('moeda', sessao.moeda)
+    .eq('ativo', true)
+    .eq('status_identificacao', 'confirmada')
+    .eq('valor_alocado', 0)
+    .gte('data_transacao', sessao.periodo_inicio)
+    .lte('data_transacao', sessao.periodo_fim);
+
+}
+
+async function buscarProximaClassificacao(
+  sessao,
+  filtros,
+  cursor
+) {
+
+  if (
+    filtros.filtroClassificacao === 'classificada'
+  ) return null;
+
+  const dataCursor = String(
+    cursor.data_transacao ?? ''
+  );
+
+  const idCursor = String(
+    cursor.extrato_transacao_id ?? ''
+  );
+
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(dataCursor) ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idCursor)
+  ) {
+
+    throw new Error(
+      'Cursor da movimentação inválido.'
+    );
+
+  }
+
+  let consulta = consultarEscopoClassificacao(sessao)
+    .in(
+      'status_classificacao',
+      ['pendente', 'sugerida', 'conflito']
+    );
+
+  if (filtros.termo) {
+
+    consulta = consulta.ilike(
+      'descricao_original',
+      `%${filtros.termo}%`
+    );
+
+  }
+
+  if (filtros.filtro) {
+
+    consulta = consulta.eq(
+      'natureza',
+      filtros.filtro
+    );
+
+  }
+
+  if (filtros.filtroClassificacao) {
+
+    consulta = consulta.eq(
+      'status_classificacao',
+      filtros.filtroClassificacao
+    );
+
+  }
+
+  const { data, error } = await consulta
+
+    .or(
+      `data_transacao.gt.${dataCursor},` +
+      `and(data_transacao.eq.${dataCursor},` +
+      `extrato_transacao_id.gt.${idCursor})`
+    )
+
+    .order(
+      'data_transacao',
+      { ascending: true }
+    )
+
+    .order(
+      'extrato_transacao_id',
+      { ascending: true }
+    )
+
+    .limit(1);
+
+  if (error) throw error;
+
+  if (!Array.isArray(data)) {
+
+    throw new Error(
+      'Resposta inválida da consulta sequencial.'
+    );
+
+  }
+
+  const proximo = data[0] ?? null;
+
+  if (!proximo) return null;
+
+  if (
+    !elegivelClassificacao(proximo) ||
+    proximo.empresa_id !== sessao.empresa_id ||
+    proximo.instituicao_id !== sessao.instituicao_id ||
+    proximo.conta_bancaria_id !== sessao.conta_bancaria_id ||
+    proximo.moeda !== sessao.moeda ||
+    !['pendente', 'sugerida', 'conflito']
+      .includes(proximo.status_classificacao) ||
+    proximo.extrato_transacao_id === idCursor
+  ) {
+
+    throw new Error(
+      'Movimentação incompatível com a sequência.'
+    );
+
+  }
+
+  return proximo;
+
+}
+
+
 function ClassificacaoManual({
   item,
   sessao,
   dados,
   onFechar,
   onSalvar,
+  onPular,
+  onOcupado,
+  sequencial,
+  bloqueado,
+  avancando,
+  pendenteAvanco,
 }) {
   const [registro, setRegistro] = useState(null);
   const [categoriaId, setCategoriaId] = useState('');
@@ -331,6 +505,40 @@ function ClassificacaoManual({
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
 
+  const [descarte, setDescarte] =
+    useState('');
+
+  const [gravado, setGravado] =
+    useState(false);
+
+  const [requerRecarga, setRequerRecarga] =
+    useState(false);
+
+  const travaClassificacao = useRef(false);
+
+  const contextoAtual = useRef(null);
+
+  const chaveContexto =
+    chaveClassificacao(sessao);
+
+  useLayoutEffect(() => {
+
+    contextoAtual.current = {
+      chave: chaveContexto,
+      podeEditar: dados.permissoes?.editar === true,
+      bloqueado,
+    };
+
+    return () => {
+      contextoAtual.current = null;
+    };
+
+  }, [
+    chaveContexto,
+    dados.permissoes?.editar,
+    bloqueado,
+  ]);
+
   const podeEditar =
     dados.permissoes?.editar === true &&
     sessao.status_sessao === 'em_andamento';
@@ -349,18 +557,37 @@ function ClassificacaoManual({
             data_transacao,
             categoria_id, subcategoria_id,
             status_classificacao, status_identificacao,
-            atualizado_em, ativo
+            atualizado_em, ativo, moeda
           `)
           .eq('empresa_id', sessao.empresa_id)
           .eq('instituicao_id', sessao.instituicao_id)
           .eq('conta_bancaria_id', sessao.conta_bancaria_id)
           .eq('id', item.extrato_transacao_id)
           .eq('ativo', true)
+          .eq('moeda', sessao.moeda)
           .gte('data_transacao', sessao.periodo_inicio)
           .lte('data_transacao', sessao.periodo_fim)
           .single();
 
         if (error) throw error;
+
+        if (
+          data?.id !== item.extrato_transacao_id ||
+          data.empresa_id !== sessao.empresa_id ||
+          data.instituicao_id !== sessao.instituicao_id ||
+          data.conta_bancaria_id !== sessao.conta_bancaria_id ||
+          data.moeda !== sessao.moeda ||
+          data.ativo !== true ||
+          data.status_identificacao !== 'confirmada' ||
+          data.status_classificacao !==
+            item.status_classificacao
+        ) {
+
+          throw new Error(
+            'Movimentação alterada. Atualize a lista.'
+          );
+
+        }
 
         if (vigente) {
           setRegistro(data);
@@ -384,7 +611,10 @@ function ClassificacaoManual({
       vigente = false;
     };
 
-  }, [item.extrato_transacao_id, sessao]);
+  }, [
+    item.extrato_transacao_id,
+    chaveContexto,
+  ]);
 
   const subsCompativeis = (dados.subcategorias ?? [])
     .filter(s =>
@@ -428,10 +658,78 @@ function ClassificacaoManual({
     informativo: 'Registro informativo',
   };
 
+  const formularioAlterado = Boolean(
+    registro &&
+    !gravado &&
+    !pendenteAvanco &&
+    (
+      categoriaId !== (registro.categoria_id || '') ||
+      subcategoriaId !== (registro.subcategoria_id || '') ||
+      justificativa !== '' ||
+      aprendizado !== 'individual' ||
+      padrao !== (registro.descricao_normalizada || '') ||
+      tipoCorrespondencia !== 'prefixo' ||
+      prioridade !== '100'
+    )
+  );
+
+  const ocupadoClassificacao =
+    salvando || avancando || carregando;
+
+  function solicitarSaida(acao) {
+
+    if (
+      ocupadoClassificacao ||
+      travaClassificacao.current
+    ) return;
+
+    if (formularioAlterado) {
+
+      setDescarte(acao);
+      return;
+
+    }
+
+    if (acao === 'pular') {
+
+      if (
+        bloqueado ||
+        pendenteAvanco ||
+        !podeEditar
+      ) return;
+
+      onPular?.();
+
+    } else {
+
+      onFechar?.();
+
+    }
+
+  }
+
   async function salvar(evento) {
+
     evento.preventDefault();
 
-    if (salvando || !registro || !podeEditar) return;
+    const continuar =
+      evento.nativeEvent?.submitter?.value ===
+        'proxima' && sequencial;
+
+    if (
+      ocupadoClassificacao ||
+      bloqueado ||
+      pendenteAvanco ||
+      gravado ||
+      requerRecarga ||
+      descarte ||
+      travaClassificacao.current ||
+      !registro ||
+      !podeEditar ||
+      registro.id !== item.extrato_transacao_id ||
+      contextoAtual.current?.chave !== chaveContexto ||
+      contextoAtual.current?.podeEditar !== true
+    ) return;
 
     if (!subSelecionada || !justificativa.trim()) {
       setErro('Informe a subcategoria e a justificativa.');
@@ -467,10 +765,66 @@ function ClassificacaoManual({
       return;
     }
 
+    travaClassificacao.current = true;
+
     setSalvando(true);
     setErro('');
 
+    onOcupado?.(true);
+
+    let rpcIniciada = false;
+
     try {
+
+      const [consultaSessao, consultaExtrato] =
+        await Promise.all([
+
+          supabase
+            .from('cb_sessoes_conciliacao')
+            .select(
+              'id,empresa_id,versao,status_sessao,' +
+              'instituicao_id,conta_bancaria_id,' +
+              'periodo_inicio,periodo_fim,moeda'
+            )
+            .eq('empresa_id', sessao.empresa_id)
+            .eq('id', sessao.id)
+            .single(),
+
+          consultarEscopoClassificacao(sessao)
+            .eq('extrato_transacao_id', registro.id)
+            .single(),
+
+        ]);
+
+      if (consultaSessao.error) {
+        throw consultaSessao.error;
+      }
+
+      if (consultaExtrato.error) {
+        throw consultaExtrato.error;
+      }
+
+      if (
+        !consultaSessao.data ||
+        chaveClassificacao(consultaSessao.data) !==
+          chaveContexto ||
+        contextoAtual.current?.chave !== chaveContexto ||
+        contextoAtual.current?.podeEditar !== true ||
+        contextoAtual.current?.bloqueado ||
+        !elegivelClassificacao(consultaExtrato.data) ||
+        consultaExtrato.data.extrato_transacao_id !==
+          registro.id ||
+        consultaExtrato.data.status_classificacao !==
+          registro.status_classificacao
+      ) {
+
+        throw new Error(
+          'O contexto foi alterado. Atualize a lista.'
+        );
+
+      }
+
+      rpcIniciada = true;
       const { data, error } = await supabase.rpc(
         'cppro_cb_classificar_manual',
         {
@@ -507,16 +861,36 @@ function ClassificacaoManual({
         throw new Error('Classificação não confirmada pelo servidor.');
       }
 
-      onSalvar(data);
+      setGravado(true);
+
+      onSalvar(data, continuar);
 
     } catch (e) {
+
+      setRequerRecarga(true);
+
       setErro(
-        e.code === '40001'
-          ? 'Registro alterado por outro usuário. Feche e abra novamente.'
-          : e.message || 'Erro ao classificar movimentação.'
+        (
+          e.code === '40001'
+            ? 'Registro alterado por outro usuário.'
+            : e.message ||
+              'Erro ao classificar movimentação.'
+        ) +
+        (
+          rpcIniciada
+            ? ' Confira a situação do registro antes de repetir.'
+            : ' Feche e atualize a lista antes de tentar novamente.'
+        )
       );
+
     } finally {
+
+      travaClassificacao.current = false;
+
       setSalvando(false);
+
+      onOcupado?.(false);
+
     }
   }
 
@@ -531,8 +905,8 @@ function ClassificacaoManual({
 
         <button
           type="button"
-          disabled={salvando}
-          onClick={onFechar}
+          disabled={ocupadoClassificacao}
+          onClick={() => solicitarSaida('fechar')}
           className="rounded-lg border px-3 py-2 text-sm"
         >
           Fechar
@@ -599,7 +973,15 @@ function ClassificacaoManual({
           </div>
 
           <fieldset
-            disabled={salvando || !podeEditar}
+            disabled={
+              ocupadoClassificacao ||
+              bloqueado ||
+              pendenteAvanco ||
+              gravado ||
+              requerRecarga ||
+              Boolean(descarte) ||
+              !podeEditar
+            }
             className="space-y-4"
           >
 
@@ -894,26 +1276,60 @@ function ClassificacaoManual({
 
             </section>
 
-            <button
-              type="submit"
-              disabled={
-                salvando || !podeEditar ||
-                !subSelecionada || !justificativa.trim()
-              }
-              className="flex items-center gap-2 rounded-lg
-                bg-[#00365e] px-4 py-3 text-sm
-                font-medium text-white disabled:opacity-50"
-            >
-              {salvando
-                ? <Loader2 size={17} className="animate-spin"/>
-                : <CheckCircle2 size={17}/>}
+            <div className="grid gap-2 sm:grid-cols-2">
 
-              {salvando
-                ? 'Classificando...'
-                : registro.status_classificacao === 'sugerida'
-                  ? 'Confirmar classificação revisada'
-                  : 'Salvar classificação'}
-            </button>
+              {sequencial && (
+
+                <button
+                  type="submit"
+                  value="proxima"
+                  disabled={
+                    ocupadoClassificacao ||
+                    gravado ||
+                    !subSelecionada ||
+                    !justificativa.trim()
+                  }
+                  className="flex items-center
+                    justify-center gap-2 rounded-lg
+                    bg-[#00365e] px-4 py-3
+                    text-sm font-medium text-white
+                    disabled:opacity-40 sm:col-span-2"
+                >
+
+                  {salvando
+                    ? <Loader2 size={17}
+                        className="animate-spin"/>
+                    : <CheckCircle2 size={17}/>}
+
+                  Salvar e classificar próxima
+
+                </button>
+
+              )}
+
+              <button
+                type="submit"
+                value="fechar"
+                disabled={
+                  ocupadoClassificacao ||
+                  gravado ||
+                  !subSelecionada ||
+                  !justificativa.trim()
+                }
+                className="flex items-center
+                  justify-center gap-2 rounded-lg
+                  border border-blue-200 bg-white
+                  px-4 py-3 text-sm font-medium
+                  text-blue-950 disabled:opacity-40"
+              >
+
+                {salvando
+                  ? 'Classificando...'
+                  : 'Salvar e fechar'}
+
+              </button>
+
+            </div>
 
           </fieldset>
 
@@ -924,6 +1340,98 @@ function ClassificacaoManual({
           </p>
 
         </form>
+      )}
+
+
+      {sequencial &&
+        !gravado &&
+        !pendenteAvanco &&
+        !requerRecarga && (
+
+        <button
+          type="button"
+          disabled={
+            ocupadoClassificacao ||
+            Boolean(descarte) ||
+            bloqueado ||
+            !podeEditar
+          }
+          onClick={() => solicitarSaida('pular')}
+          className="w-full rounded-lg border
+            px-4 py-2.5 text-sm font-medium
+            text-slate-700 disabled:opacity-40"
+        >
+
+          Pular movimentação
+
+        </button>
+
+      )}
+
+      {descarte && (
+
+        <div role="alert"
+          className="space-y-3 rounded-xl
+            border border-amber-200
+            bg-amber-50 p-4">
+
+          <h4 className="font-semibold text-amber-950">
+            Existem alterações não salvas
+          </h4>
+
+          <p className="text-sm text-amber-900">
+            Os campos preenchidos serão descartados.
+            Nenhuma classificação será gravada.
+          </p>
+
+          <div className="flex flex-wrap gap-2">
+
+            <button
+              type="button"
+              onClick={() => setDescarte('')}
+              className="rounded-lg border
+                bg-white px-4 py-2 text-sm"
+            >
+              Continuar editando
+            </button>
+
+            <button
+              type="button"
+              disabled={ocupadoClassificacao}
+              onClick={() => {
+
+                if (travaClassificacao.current) return;
+
+                const acao = descarte;
+
+                setDescarte('');
+
+                if (acao === 'pular') {
+
+                  onPular?.();
+
+                } else {
+
+                  onFechar?.();
+
+                }
+
+              }}
+              className="rounded-lg bg-amber-700
+                px-4 py-2 text-sm text-white
+                disabled:opacity-40"
+            >
+
+              {descarte === 'pular'
+                ? 'Descartar e pular'
+                : 'Descartar e fechar'}
+
+            </button>
+
+          </div>
+
+        </div>
+
       )}
 
     </section>
@@ -1277,7 +1785,19 @@ function ListaFinanceira({
 
                             <button
                               type="button"
-                              onClick={() => onClassificar(item)}
+                              disabled={
+                                lista.busca.trim() !==
+                                lista.termo
+                              }
+                              onClick={() => onClassificar(
+                                item,
+                                {
+                                  termo: lista.termo,
+                                  filtro: lista.filtro,
+                                  filtroClassificacao:
+                                    lista.filtroClassificacao,
+                                }
+                              )}
                               className="rounded border
                                 border-blue-200 px-2.5 py-1.5
                                 text-xs font-medium text-blue-900
@@ -1480,6 +2000,17 @@ export default function PainelOperacional({
   const [aprovacaoAtiva, setAprovacaoAtiva] = useState(false);
   const [motorAtivo, setMotorAtivo] = useState(false);
   const [conciliacaoAtiva, setConciliacaoAtiva] = useState(false);
+
+  const [modalConciliacao, setModalConciliacao] =
+    useState(null);
+
+  const chaveModalConciliacao =
+    `${sessao.empresa_id}:${sessao.id}`;
+
+  const modalConciliacaoAberto =
+    modalConciliacao === chaveModalConciliacao;
+
+
   const [historicoAtivo, setHistoricoAtivo] = useState(false);
 
   const [tratamentoAtivo, setTratamentoAtivo] =
@@ -1491,14 +2022,272 @@ export default function PainelOperacional({
   const [mensagemClassificacao, setMensagemClassificacao] =
     useState('');
 
-  function abrirClassificacao(item) {
-    limparSelecao();
-    setMensagemClassificacao('');
-    setItemClassificacao(item);
+  const [filaClassificacao, setFilaClassificacao] =
+    useState(null);
+
+  const [classificacaoOcupada, setClassificacaoOcupada] =
+    useState(false);
+
+  const [avancandoClassificacao, setAvancandoClassificacao] =
+    useState(false);
+
+  const [erroSequencia, setErroSequencia] =
+    useState('');
+
+  const [resumoFila, setResumoFila] =
+    useState(null);
+
+  const filaRef = useRef(null);
+
+  const travaSequencia = useRef(false);
+
+  const contextoClassificacaoRef = useRef(null);
+
+  const contextoClassificacao =
+    chaveClassificacao(sessao);
+
+  const outroProcessamentoClassificacao = Boolean(
+    loteAtivo ||
+    aprovacaoAtiva ||
+    motorAtivo ||
+    conciliacaoAtiva ||
+    historicoAtivo ||
+    tratamentoAtivo ||
+    modalConciliacaoAberto
+  );
+
+  useLayoutEffect(() => {
+
+    contextoClassificacaoRef.current = {
+      chave: contextoClassificacao,
+      podeEditar: dados?.permissoes?.editar === true,
+      bloqueado: outroProcessamentoClassificacao,
+    };
+
+    return () => {
+      contextoClassificacaoRef.current = null;
+    };
+
+  }, [
+    contextoClassificacao,
+    dados?.permissoes?.editar,
+    outroProcessamentoClassificacao,
+  ]);
+
+  function atualizarFila(fila) {
+
+    filaRef.current = fila;
+    setFilaClassificacao(fila);
+
   }
 
-  function concluirClassificacao(resultado) {
+  function contextoFilaValido(fila) {
+
+    return Boolean(
+      fila &&
+      filaRef.current?.id === fila.id &&
+      fila.contexto ===
+        contextoClassificacaoRef.current?.chave &&
+      contextoClassificacaoRef.current?.podeEditar === true &&
+      !contextoClassificacaoRef.current?.bloqueado
+    );
+
+  }
+
+  function abrirClassificacao(item, filtros) {
+
+    if (
+      navegacaoBloqueada ||
+      filaRef.current ||
+      !selecaoHabilitada ||
+      !elegivelClassificacao(item) ||
+      item.empresa_id !== sessao.empresa_id ||
+      item.instituicao_id !== sessao.instituicao_id ||
+      item.conta_bancaria_id !== sessao.conta_bancaria_id ||
+      item.moeda !== sessao.moeda ||
+      !globalThis.crypto?.randomUUID
+    ) return;
+
+    limparSelecao();
+
+    setMensagemClassificacao('');
+    setErroSequencia('');
+    setResumoFila(null);
+
+    atualizarFila({
+
+      id: crypto.randomUUID(),
+
+      contexto: contextoClassificacao,
+
+      filtros: {
+        termo: filtros?.termo || '',
+        filtro: filtros?.filtro || '',
+        filtroClassificacao:
+          filtros?.filtroClassificacao || '',
+      },
+
+      cursor: item,
+
+      classificadas: 0,
+
+      puladas: 0,
+
+      pendenteAvanco: false,
+
+      sequencial: (
+        classificacaoManualVisivel &&
+        item.status_classificacao !== 'classificada' &&
+        filtros?.filtroClassificacao !== 'classificada'
+      ),
+
+    });
+
+    setItemClassificacao(item);
+
+  }
+
+  function finalizarFila(fila, concluida) {
+
+    if (!fila) return;
+
+    setResumoFila({
+      classificadas: fila.classificadas,
+      puladas: fila.puladas,
+      concluida,
+    });
+
+    atualizarFila(null);
+
     setItemClassificacao(null);
+    setErroSequencia('');
+
+    atualizarPainel();
+
+  }
+
+  function fecharClassificacao() {
+
+    if (
+      classificacaoOcupada ||
+      avancandoClassificacao ||
+      travaSequencia.current
+    ) return;
+
+    finalizarFila(filaRef.current, false);
+
+  }
+
+  async function avancarClassificacao(fila) {
+
+    if (
+      travaSequencia.current ||
+      !fila?.pendenteAvanco
+    ) return;
+
+    if (!contextoFilaValido(fila)) {
+
+      setErroSequencia(
+        'O contexto da fila foi alterado. Feche e atualize.'
+      );
+
+      return;
+
+    }
+
+    travaSequencia.current = true;
+
+    setAvancandoClassificacao(true);
+    setErroSequencia('');
+
+    try {
+
+      const proxima =
+        await buscarProximaClassificacao(
+          sessao,
+          fila.filtros,
+          fila.cursor
+        );
+
+      if (!contextoFilaValido(fila)) {
+
+        throw new Error(
+          'O contexto da sequência foi alterado.'
+        );
+
+      }
+
+      if (!proxima) {
+
+        finalizarFila(fila, true);
+        return;
+
+      }
+
+      atualizarFila({
+        ...fila,
+        cursor: proxima,
+        pendenteAvanco: false,
+      });
+
+      setItemClassificacao(proxima);
+
+    } catch (e) {
+
+      if (filaRef.current?.id === fila.id) {
+
+        setErroSequencia(
+          (e.message ||
+            'Erro ao consultar a próxima movimentação.') +
+          ' Nenhuma gravação será repetida.'
+        );
+
+      }
+
+    } finally {
+
+      travaSequencia.current = false;
+      setAvancandoClassificacao(false);
+
+    }
+
+  }
+
+  function concluirClassificacao(
+    resultado,
+    continuar = false
+  ) {
+
+    const fila = filaRef.current;
+
+    if (
+      !fila ||
+      fila.pendenteAvanco ||
+      resultado?.status !== 'sucesso' ||
+      resultado?.status_classificacao !== 'classificada' ||
+      resultado?.extrato_id !==
+        fila.cursor.extrato_transacao_id
+    ) return;
+
+    const atualizada = {
+      ...fila,
+      classificadas: fila.classificadas + 1,
+      pendenteAvanco: true,
+    };
+
+    atualizarFila(atualizada);
+
+    if (!contextoFilaValido(atualizada)) {
+
+      atualizarFila(null);
+      setItemClassificacao(null);
+      setErroSequencia('');
+      setResumoFila(null);
+      atualizarPainel();
+
+      return;
+
+    }
 
     setMensagemClassificacao(
       resultado?.regra_aprendizado_id
@@ -1506,8 +2295,73 @@ export default function PainelOperacional({
         : 'Movimentação classificada com sucesso.'
     );
 
+    if (!continuar || !fila.sequencial) {
+
+      finalizarFila(atualizada, false);
+      return;
+
+    }
+
     atualizarPainel();
+
+    void avancarClassificacao(atualizada);
+
   }
+
+  function pularClassificacao() {
+
+    const fila = filaRef.current;
+
+    if (
+      classificacaoOcupada ||
+      avancandoClassificacao ||
+      travaSequencia.current ||
+      !fila?.sequencial ||
+      fila.pendenteAvanco ||
+      !contextoFilaValido(fila)
+    ) return;
+
+    const atualizada = {
+      ...fila,
+      puladas: fila.puladas + 1,
+      pendenteAvanco: true,
+    };
+
+    atualizarFila(atualizada);
+
+    void avancarClassificacao(atualizada);
+
+  }
+
+  useEffect(() => {
+
+    const fila = filaRef.current;
+
+    if (
+      fila &&
+      !classificacaoOcupada &&
+      !avancandoClassificacao &&
+      (
+        fila.contexto !== contextoClassificacao ||
+        dados?.permissoes?.editar !== true
+      )
+    ) {
+
+      atualizarFila(null);
+
+      setItemClassificacao(null);
+      setErroSequencia('');
+      setResumoFila(null);
+      setMensagemClassificacao('');
+
+    }
+
+  }, [
+    contextoClassificacao,
+    dados?.permissoes?.editar,
+    classificacaoOcupada,
+    avancandoClassificacao,
+  ]);
 
   const [extratosSelecionados, setExtratosSelecionados] =
     useState({});
@@ -1520,6 +2374,9 @@ export default function PainelOperacional({
     sessao.status_sessao === 'em_andamento';
 
   const navegacaoBloqueada =
+    classificacaoOcupada ||
+    avancandoClassificacao ||
+    modalConciliacaoAberto ||
 
     loteAtivo ||
     aprovacaoAtiva ||
@@ -1740,6 +2597,37 @@ export default function PainelOperacional({
     };
 
   }, [extratosSelecionados, titulosSelecionados]);
+
+  function abrirModalConciliacao() {
+
+    if (
+      navegacaoBloqueada ||
+      !selecaoHabilitada ||
+      !conciliacaoManualVisivel ||
+      !resumoSelecao.equilibrado
+    ) return;
+
+    setModalConciliacao(
+      chaveModalConciliacao
+    );
+
+  }
+
+  function fecharModalConciliacao() {
+
+    if (conciliacaoAtiva) return;
+
+    setModalConciliacao(null);
+
+  }
+
+  function concluirModalConciliacao() {
+
+    setModalConciliacao(null);
+
+    atualizarPainel();
+
+  }
 
   function limparSelecao() {
     setExtratosSelecionados({});
@@ -1978,6 +2866,81 @@ export default function PainelOperacional({
 
 
 
+
+      {resumoFila && (
+
+        <section role="status"
+          className="space-y-3 rounded-xl
+            border border-blue-200 bg-white p-4">
+
+          <div className="flex items-center
+            justify-between gap-3">
+
+            <h3 className="font-semibold text-blue-950">
+
+              {resumoFila.concluida
+                ? 'Sequência concluída'
+                : 'Classificação encerrada'}
+
+            </h3>
+
+            <button
+              type="button"
+              onClick={() => setResumoFila(null)}
+              className="rounded-lg border
+                px-3 py-2 text-xs"
+            >
+
+              Fechar resumo
+
+            </button>
+
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+
+            <Indicador
+              titulo="Classificadas"
+              valor={resumoFila.classificadas}
+            />
+
+            <Indicador
+              titulo="Puladas"
+              valor={resumoFila.puladas}
+            />
+
+          </div>
+
+          {resumoFila.concluida && (
+
+            <p className="rounded-lg bg-green-50
+              p-3 text-sm text-green-800">
+
+              Não existem outras movimentações
+              elegíveis após o cursor atual,
+              considerando os filtros da sequência.
+
+            </p>
+
+          )}
+
+          {resumoFila.puladas > 0 && (
+
+            <p className="text-xs text-amber-800">
+
+              As movimentações puladas não foram
+              modificadas e poderão ser
+              classificadas posteriormente.
+
+            </p>
+
+          )}
+
+        </section>
+
+      )}
+
+
       {mensagemClassificacao && (
         <p role="status" className="rounded-lg
           border border-green-200 bg-green-50 p-3
@@ -1986,15 +2949,250 @@ export default function PainelOperacional({
         </p>
       )}
 
-      {itemClassificacao && (
-        <ClassificacaoManual
-          key={itemClassificacao.extrato_transacao_id}
-          item={itemClassificacao}
-          sessao={sessao}
-          dados={dados}
-          onFechar={() => setItemClassificacao(null)}
-          onSalvar={concluirClassificacao}
-        />
+
+
+{itemClassificacao && filaClassificacao && (
+
+        <ModalOperacional
+
+          key={'classificacao-' + filaClassificacao.id}
+
+          titulo="Classificar movimentação bancária"
+
+          tamanho="medio"
+
+          ocupado={
+            classificacaoOcupada ||
+            avancandoClassificacao
+          }
+
+          fecharComEscape={false}
+
+        >
+
+          <div className="space-y-3">
+
+            {filaClassificacao.sequencial && (
+
+              <div className="space-y-3 rounded-xl
+                border border-blue-200 bg-blue-50 p-3">
+
+                <h3 className="text-sm font-bold
+                  text-blue-950">
+
+                  Classificação sequencial
+
+                </h3>
+
+                <div className="grid grid-cols-3 gap-2">
+
+                  {[
+                    ['Classificadas',
+                      filaClassificacao.classificadas],
+                    ['Puladas',
+                      filaClassificacao.puladas],
+                    ['Percorridas',
+                      filaClassificacao.classificadas +
+                      filaClassificacao.puladas],
+                  ].map(([titulo, valor], indice) => (
+
+                    <div
+                      key={titulo}
+                      className="rounded-lg bg-white p-2"
+                    >
+
+                      <p className="text-xs text-slate-500">
+                        {titulo}
+                      </p>
+
+                      <p className={
+                        'text-xl font-bold ' +
+                        (
+                          indice === 0
+                            ? 'text-green-700'
+                            : indice === 1
+                              ? 'text-amber-700'
+                              : 'text-blue-950'
+                        )
+                      }>
+
+                        {valor}
+
+                      </p>
+
+                    </div>
+
+                  ))}
+
+                </div>
+
+                {(filaClassificacao.classificadas +
+                  filaClassificacao.puladas) > 0 && (
+
+                  <div className="flex h-2
+                    overflow-hidden rounded-full
+                    bg-slate-200">
+
+                    <div
+                      className="bg-green-600"
+                      style={{
+                        width: `${
+                          filaClassificacao.classificadas /
+                          (
+                            filaClassificacao.classificadas +
+                            filaClassificacao.puladas
+                          ) * 100
+                        }%`,
+                      }}
+                    />
+
+                    <div
+                      className="bg-amber-500"
+                      style={{
+                        width: `${
+                          filaClassificacao.puladas /
+                          (
+                            filaClassificacao.classificadas +
+                            filaClassificacao.puladas
+                          ) * 100
+                        }%`,
+                      }}
+                    />
+
+                  </div>
+
+                )}
+
+                <p className="text-xs text-slate-500">
+
+                  Distribuição dos registros percorridos.
+
+                </p>
+
+                <p className="break-words
+                  text-xs text-blue-900">
+
+                  Busca: {
+                    filaClassificacao.filtros.termo ||
+                    'Todas'
+                  }
+
+                  {' | Natureza: '}
+
+                  {
+                    filaClassificacao.filtros.filtro ||
+                    'Todas'
+                  }
+
+                  {' | Classificação: '}
+
+                  {
+                    filaClassificacao.filtros
+                      .filtroClassificacao ||
+                    'Não classificadas'
+                  }
+
+                </p>
+
+              </div>
+
+            )}
+
+            {avancandoClassificacao && (
+
+              <p role="status"
+                className="flex items-center gap-2
+                  rounded-lg bg-blue-50 p-3
+                  text-sm text-blue-900">
+
+                <Loader2 size={18}
+                  className="animate-spin"/>
+
+                Consultando próxima movimentação...
+
+              </p>
+
+            )}
+
+            {erroSequencia && (
+
+              <div role="alert"
+                className="space-y-2 rounded-lg
+                  bg-amber-50 p-3 text-sm
+                  text-amber-900">
+
+                <p>{erroSequencia}</p>
+
+                <button
+                  type="button"
+                  disabled={
+                    avancandoClassificacao ||
+                    classificacaoOcupada ||
+                    outroProcessamentoClassificacao ||
+                    !selecaoHabilitada ||
+                    filaClassificacao.contexto !==
+                      contextoClassificacao
+                  }
+                  className="rounded-lg border
+                    bg-white px-3 py-2
+                    disabled:opacity-40"
+                  onClick={() => {
+                    void avancarClassificacao(
+                      filaRef.current
+                    );
+                  }}
+                >
+
+                  Tentar continuar a sequência
+
+                </button>
+
+              </div>
+
+            )}
+
+            <ClassificacaoManual
+
+              key={itemClassificacao.extrato_transacao_id}
+
+              item={itemClassificacao}
+
+              sessao={sessao}
+
+              dados={dados}
+
+              onFechar={fecharClassificacao}
+
+              onSalvar={concluirClassificacao}
+
+              onPular={pularClassificacao}
+
+              onOcupado={setClassificacaoOcupada}
+
+              sequencial={
+                filaClassificacao.sequencial
+              }
+
+              avancando={
+                avancandoClassificacao
+              }
+
+              pendenteAvanco={
+                filaClassificacao.pendenteAvanco
+              }
+
+              bloqueado={
+                outroProcessamentoClassificacao ||
+                filaClassificacao.contexto !==
+                  contextoClassificacao
+              }
+
+            />
+
+          </div>
+
+        </ModalOperacional>
+
       )}
 
 
@@ -2080,6 +3278,7 @@ export default function PainelOperacional({
           )}
 
           {tourAtual?.chave === chaveGuia &&
+            !modalConciliacaoAberto &&
             !navegacaoBloqueada && (
 
               <TourInterativo
@@ -2216,7 +3415,7 @@ export default function PainelOperacional({
       />
       </div>
 
-      
+
         <div
           id="cb-ferramenta-historico"
           style={{ scrollMarginTop: 120 }}
@@ -2566,22 +3765,219 @@ export default function PainelOperacional({
 
             onLimpar={limparSelecao}
 
-            onConferir={() => {
-
-              document
-                .getElementById('cb-confirmacao-manual')
-                ?.scrollIntoView({
-                  behavior: 'smooth',
-                  block: 'start',
-                });
-
-            }}
+            onConferir={abrirModalConciliacao}
 
           />
 
 
 
-      <section className="rounded-xl border
+
+
+
+
+
+
+
+
+        </div>
+
+      </div>
+
+      {modalConciliacaoAberto && (
+
+        <ModalOperacional
+
+          key={chaveModalConciliacao}
+
+          titulo="Conferir conciliação manual"
+
+          tamanho="grande"
+
+          ocupado={conciliacaoAtiva}
+
+          fecharComEscape={false}
+
+          rodape={
+
+            <div className="flex flex-wrap
+              items-center justify-between gap-2">
+
+              <p className="text-xs text-slate-500">
+
+                Confira os registros e utilize
+                a confirmação financeira acima.
+
+              </p>
+
+              <button
+
+                type="button"
+
+                disabled={conciliacaoAtiva}
+
+                onClick={fecharModalConciliacao}
+
+                className="rounded-lg border
+                  px-4 py-2 text-sm font-medium
+                  text-slate-700 hover:bg-slate-50
+                  disabled:opacity-40"
+
+              >
+
+                Voltar à seleção
+
+              </button>
+
+            </div>
+
+          }
+
+        >
+
+          <div className="space-y-4">
+
+            <header className="flex items-center
+              justify-between gap-3 rounded-xl
+              border bg-white p-4">
+
+              <div className="min-w-0">
+
+                <h2 className="flex items-center
+                  gap-2 text-lg font-bold
+                  text-blue-950">
+
+                  <Calculator size={20}/>
+
+                  Conferir conciliação manual
+
+                </h2>
+
+                <p className="mt-1
+                  text-xs text-slate-500">
+
+                  {banco?.nome || 'Banco'}
+
+                  {' · '}
+
+                  {dataBR(sessao.periodo_inicio)}
+
+                  {' a '}
+
+                  {dataBR(sessao.periodo_fim)}
+
+                </p>
+
+              </div>
+
+              <button
+
+                type="button"
+
+                disabled={conciliacaoAtiva}
+
+                onClick={fecharModalConciliacao}
+
+                aria-label="Fechar conferência"
+
+                className="rounded-lg border
+                  px-3 py-2 text-xs
+                  text-slate-600 hover:bg-slate-50
+                  disabled:opacity-40"
+
+              >
+
+                Fechar
+
+              </button>
+
+            </header>
+
+
+          <div className="grid grid-cols-1
+            gap-3 md:grid-cols-2">
+
+            {[
+              [
+                'Movimentações bancárias',
+                extratosSelecionados,
+              ],
+              [
+                'Títulos pagos',
+                titulosSelecionados,
+              ],
+            ].map(([titulo, registros]) => (
+
+              <section
+
+                key={titulo}
+
+                className="min-w-0 rounded-xl
+                  border bg-white p-3"
+
+              >
+
+                <h3 className="mb-3
+                  text-sm font-semibold
+                  text-blue-950">
+
+                  {titulo}
+
+                  <span className="ml-2
+                    font-normal text-slate-500">
+
+                    ({Object.keys(registros).length})
+
+                  </span>
+
+                </h3>
+
+                <div className="max-h-48
+                  space-y-2 overflow-y-auto">
+
+                  {Object.values(registros)
+                    .map(registro => (
+
+                      <div
+
+                        key={registro.id}
+
+                        className="flex flex-wrap
+                          items-center justify-between
+                          gap-2 rounded-lg
+                          bg-slate-50 p-2"
+
+                      >
+
+                        <p className="min-w-0 flex-1
+                          break-words text-xs
+                          text-slate-700">
+
+                          {registro.descricao}
+
+                        </p>
+
+                        <span className="text-sm
+                          font-semibold tabular-nums
+                          text-blue-950">
+
+                          {moeda(registro.centavos / 100)}
+
+                        </span>
+
+                      </div>
+
+                    ))}
+
+                </div>
+
+              </section>
+
+            ))}
+
+          </div>
+
+
+            <section className="rounded-xl border
         border-blue-200 bg-white p-4">
 
         <div className="mb-4 flex flex-wrap items-center
@@ -2706,13 +4102,7 @@ export default function PainelOperacional({
 
       </section>
 
-
-
-      <div
-        id="cb-confirmacao-manual"
-        hidden={false}
-      >
-      <ConciliacaoManual
+            <ConciliacaoManual
         key={`manual-${sessao.id}`}
         sessao={sessao}
         dados={dados}
@@ -2724,15 +4114,15 @@ export default function PainelOperacional({
           motorAtivo || historicoAtivo || tratamentoAtivo || Boolean(itemClassificacao)
         }
         onOcupado={setConciliacaoAtiva}
-        onConcluir={atualizarPainel}
+        onConcluir={concluirModalConciliacao}
       />
-      </div>
 
+          </div>
 
+        </ModalOperacional>
 
-        </div>
+      )}
 
-      </div>
       <details
         hidden={etapaAtiva !== 'configuracoes'}
         className="rounded-xl border bg-white p-4">

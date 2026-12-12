@@ -1,3 +1,4 @@
+import ModalOperacional from './ModalOperacional';
 import { useState, useRef } from 'react';
 
 import {
@@ -1152,17 +1153,72 @@ export default function RelatoriosConciliacao({
 
         >
 
-          {aberto ? 'Recolher' : 'Consultar relatórios'}
+          Gerar relatórios
 
         </button>
 
       </div>
 
+
       {aberto && (
 
-        <>
+        <ModalOperacional
 
-          <div className="grid grid-cols-2 gap-3
+          titulo="Gerar relatório de conciliação"
+
+          tamanho="medio"
+
+          ocupado={ocupado}
+
+          fecharComEscape={false}
+
+          rodape={
+            <div className="flex flex-wrap
+              items-center justify-between gap-2">
+
+              <p className="text-xs text-slate-500">
+
+                PDF e Excel. Nenhuma alteração financeira.
+
+              </p>
+
+              <button type="button"
+
+                className="rounded-lg border
+                  px-4 py-2.5 text-sm font-medium
+                  disabled:opacity-40"
+
+                disabled={ocupado}
+
+                onClick={() => {
+
+                  if (trava.current) return;
+
+                  setAberto(false);
+
+                }}
+
+              >
+
+                Fechar relatórios
+
+              </button>
+
+            </div>
+}
+
+        >
+
+          <div className="space-y-4">
+
+            <h3 className="text-lg font-bold
+              text-blue-950">
+
+              Gerar relatório de conciliação
+
+            </h3>
+
+            <div className="grid grid-cols-2 gap-3
             rounded-lg bg-slate-50 p-3 text-sm">
 
             <p>
@@ -1271,6 +1327,41 @@ export default function RelatoriosConciliacao({
 
           </fieldset>
 
+
+          {ocupado && (
+
+            <div role="status"
+              className="flex items-center gap-3
+                rounded-xl border border-blue-200
+                bg-blue-50 p-4">
+
+              <Loader2 size={24}
+                className="shrink-0 animate-spin
+                  text-blue-800"/>
+
+              <div>
+
+                <p className="text-sm font-medium
+                  text-blue-950">
+
+                  Preparando relatório
+
+                </p>
+
+                <p className="mt-1 text-xs
+                  text-blue-800">
+
+                  Consultando e conferindo os dados
+                  financeiros da sessão.
+
+                </p>
+
+              </div>
+
+            </div>
+
+          )}
+
           {erro && (
 
             <p role="alert"
@@ -1306,11 +1397,16 @@ export default function RelatoriosConciliacao({
 
           </p>
 
-        </>
+
+
+          </div>
+
+        </ModalOperacional>
 
       )}
 
     </section>
+
 
   );
 

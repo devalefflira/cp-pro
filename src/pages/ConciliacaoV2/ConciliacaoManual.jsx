@@ -1,3 +1,7 @@
+import ConfirmacaoOperacional, {
+  useConfirmacaoOperacional,
+  useContextoConfirmacao,
+} from './ConfirmacaoOperacional';
 import { useEffect, useRef, useState } from 'react';
 
 import {
@@ -146,6 +150,11 @@ export default function ConciliacaoManual({
   validarAntesDeConfirmar,
   alertaAdicional = '',
 }) {
+
+  const confirmacaoUI =
+    useConfirmacaoOperacional();
+
+
   const [revisao, setRevisao] = useState(null);
   const [justificativa, setJustificativa] = useState('');
   const [conferido, setConferido] = useState(false);
@@ -192,7 +201,13 @@ export default function ConciliacaoManual({
     setJustificativa('');
     setConferido(false);
     setErro('');
-  }, [assinatura, sessao.id, sessao.versao]);
+  }, [
+    assinatura,
+    sessao.empresa_id,
+    sessao.id,
+    sessao.versao,
+    sessao.status_sessao,
+  ]);
 
   function revisar() {
 
@@ -270,6 +285,53 @@ export default function ConciliacaoManual({
     }
   }
 
+
+  const assinaturaOperacao = JSON.stringify({
+
+    empresa: sessao.empresa_id,
+
+    sessao: sessao.id,
+
+    versao: String(sessao.versao),
+
+    status: sessao.status_sessao,
+
+    instituicao: sessao.instituicao_id,
+
+    conta: sessao.conta_bancaria_id,
+
+    inicio: sessao.periodo_inicio,
+
+    fim: sessao.periodo_fim,
+
+    moeda: sessao.moeda,
+
+    assinatura,
+
+    revisao,
+
+    justificativa,
+
+    conferido,
+
+    cienteRisco,
+
+    alertaAdicional,
+
+    podeEditar,
+
+    bloqueado,
+
+    metodo,
+
+  });
+
+  const contextoConfirmacao =
+    useContextoConfirmacao(
+      assinaturaOperacao
+    );
+
+
   async function confirmar(evento) {
 
     evento.preventDefault();
@@ -281,7 +343,8 @@ export default function ConciliacaoManual({
       bloqueado ||
       trava.current ||
       !podeEditar ||
-      justificativa.trim().length < 10
+      justificativa.trim().length < 10 ||
+      justificativa.trim().length > 2000
     ) return;
 
     if (
@@ -300,12 +363,39 @@ export default function ConciliacaoManual({
       return;
     }
 
-    if (!window.confirm(
+    const contextoAnterior =
+      contextoConfirmacao.current;
+
+    if (!contextoAnterior) return;
+
+    if (!await confirmacaoUI.solicitar(
       'Confirmar definitivamente esta conciliação?\n\n' +
       'Modalidade: ' + revisao.modalidade + '\n' +
       'Valor: ' + moeda(revisao.extratos.total) + '\n\n' +
       'Os saldos disponíveis serão atualizados.'
     )) return;
+
+    if (
+      !montado.current ||
+      trava.current ||
+      contextoConfirmacao.current !== contextoAnterior
+    ) {
+
+      if (montado.current) {
+
+        setErro(
+          'O contexto da conciliação foi alterado. ' +
+          'Confira novamente os registros.'
+        );
+
+        setConferido(false);
+        setCienteRisco(false);
+
+      }
+
+      return;
+
+    }
 
     trava.current = true;
     setOcupado(true);
@@ -316,6 +406,18 @@ export default function ConciliacaoManual({
 
       if (validarAntesDeConfirmar) {
         await validarAntesDeConfirmar();
+      }
+
+      if (
+        !montado.current ||
+        contextoConfirmacao.current !== contextoAnterior
+      ) {
+
+        throw new Error(
+          'O contexto operacional foi alterado. ' +
+          'Revise a conciliação antes de continuar.'
+        );
+
       }
 
       const payloadExtratos =
@@ -724,6 +826,16 @@ export default function ConciliacaoManual({
         </form>
 
       )}
+
+
+      <ConfirmacaoOperacional
+
+        confirmacao={confirmacaoUI.confirmacao}
+
+        onResolver={confirmacaoUI.resolver}
+
+      />
+
 
     </section>
   );

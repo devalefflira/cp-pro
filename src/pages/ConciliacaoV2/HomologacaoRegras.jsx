@@ -1,3 +1,4 @@
+import ModalOperacional from './ModalOperacional';
 import { useEffect, useRef, useState } from 'react';
 
 import {
@@ -54,6 +55,14 @@ export default function HomologacaoRegras({
   const [filtro, setFiltro] = useState('');
   const [revisao, setRevisao] = useState(0);
   const [regra, setRegra] = useState(null);
+
+  const [acaoPendente, setAcaoPendente] =
+    useState(null);
+
+  const [requerAtualizacao, setRequerAtualizacao] =
+    useState(false);
+
+
   const [previa, setPrevia] = useState(null);
   const [automatico, setAutomatico] = useState(false);
   const [justificativa, setJustificativa] = useState('');
@@ -101,6 +110,7 @@ export default function HomologacaoRegras({
         if (vigente) {
           setRegras(data ?? []);
           setTotal(count ?? 0);
+          setRequerAtualizacao(false);
         }
 
       } catch (e) {
@@ -129,9 +139,57 @@ export default function HomologacaoRegras({
     revisao,
   ]);
 
+  const contextoRegra = JSON.stringify([
+
+    sessao.empresa_id,
+    sessao.instituicao_id,
+    sessao.id,
+    sessao.versao,
+    sessao.periodo_inicio,
+    sessao.periodo_fim,
+    regra?.id,
+    regra?.versao,
+    previa,
+    automatico,
+    justificativa,
+    administrador,
+
+  ]);
+
+  const regraNoEscopo = Boolean(
+
+    regra &&
+    regra.empresa_id === sessao.empresa_id &&
+    regra.instituicao_id === sessao.instituicao_id
+
+  );
+
+  function prepararHomologacao(acao) {
+
+    if (
+      trava.current ||
+      ocupado ||
+      requerAtualizacao ||
+      !administrador ||
+      !regraNoEscopo ||
+      !justificativa.trim() ||
+      !['aprovar', 'suspender', 'revisar']
+        .includes(acao)
+    ) return;
+
+    setAcaoPendente({
+      acao,
+      contexto: contextoRegra,
+    });
+
+    setErro('');
+
+  }
+
   function selecionar(item) {
     if (trava.current) return;
 
+    setAcaoPendente(null);
     setRegra(item);
     setPrevia(null);
     setAutomatico(false);
@@ -141,6 +199,7 @@ export default function HomologacaoRegras({
   }
 
   function limpar() {
+    setAcaoPendente(null);
     setRegra(null);
     setPrevia(null);
     setAutomatico(false);
@@ -148,7 +207,12 @@ export default function HomologacaoRegras({
   }
 
   async function simular() {
-    if (!regra || trava.current) return;
+    if (
+      !regraNoEscopo ||
+      acaoPendente ||
+      requerAtualizacao ||
+      trava.current
+    ) return;
 
     trava.current = true;
     setOcupado(true);
@@ -187,7 +251,15 @@ export default function HomologacaoRegras({
   }
 
   async function homologar(acao) {
-    if (!administrador || !regra || trava.current) return;
+    if (
+      !administrador ||
+      !regraNoEscopo ||
+      requerAtualizacao ||
+      trava.current ||
+      acaoPendente?.acao !== acao ||
+      acaoPendente?.contexto !== contextoRegra ||
+      justificativa.trim().length > 2000
+    ) return;
 
     if (!justificativa.trim()) {
       setErro('Informe a justificativa da operação.');
@@ -217,13 +289,8 @@ export default function HomologacaoRegras({
       return;
     }
 
-    const confirmado = window.confirm(
-      'Confirmar a operação "' + acao + '"?\n\n' +
-      'A regra possui alcance por instituição bancária, ' +
-      'não apenas pela conta ou período desta sessão.'
-    );
-
-    if (!confirmado) return;
+    // Confirmacao explicita no modal.
+    setAcaoPendente(null);
 
     trava.current = true;
     setOcupado(true);
@@ -273,6 +340,11 @@ export default function HomologacaoRegras({
       onAlterar?.();
 
     } catch (e) {
+
+      setRequerAtualizacao(true);
+      setPrevia(null);
+      setAutomatico(false);
+
       setErro(
         e.code === '40001'
           ? 'Regra alterada. Atualize antes de continuar.'
@@ -484,8 +556,57 @@ export default function HomologacaoRegras({
             </div>
           )}
 
-          {regra && (
-            <div className="space-y-4 rounded-xl
+
+          {regra && regraNoEscopo && (
+
+            <ModalOperacional
+
+              titulo="Revisar regra de classificação"
+
+              tamanho="grande"
+
+              ocupado={ocupado}
+
+              fecharComEscape={false}
+
+              rodape={
+
+                <div className="flex flex-wrap
+                  items-center justify-between gap-2">
+
+                  <p className="text-xs text-slate-500">
+
+                    Regra da instituição selecionada.
+
+                  </p>
+
+                  <button type="button"
+
+                    className={botao}
+
+                    disabled={ocupado}
+
+                    onClick={() => {
+
+                      if (trava.current) return;
+
+                      limpar();
+
+                    }}
+
+                  >
+
+                    Fechar regra
+
+                  </button>
+
+                </div>
+
+              }
+
+            >
+
+              <div className="space-y-4 rounded-xl
               border border-blue-200 p-4">
 
               <h4 className="font-semibold text-blue-950">
@@ -507,7 +628,11 @@ export default function HomologacaoRegras({
 
               <button
                 type="button"
-                disabled={ocupado}
+                disabled={
+                  ocupado ||
+                  !!acaoPendente ||
+                  requerAtualizacao
+                }
                 onClick={simular}
                 className={botao + ' flex items-center gap-2'}
               >
@@ -597,7 +722,12 @@ export default function HomologacaoRegras({
 
               {administrador && (
                 <fieldset
-                  disabled={ocupado}
+                  disabled={
+                    ocupado ||
+                    !!acaoPendente ||
+                    requerAtualizacao ||
+                    !regraNoEscopo
+                  }
                   className="space-y-3"
                 >
 
@@ -652,7 +782,7 @@ export default function HomologacaoRegras({
                         !justificativa.trim() ||
                         (automatico && divergencias)
                       }
-                      onClick={() => homologar('aprovar')}
+                      onClick={() => prepararHomologacao('aprovar')}
                       className={botao +
                         ' bg-[#00365e] text-white'}
                     >
@@ -665,7 +795,7 @@ export default function HomologacaoRegras({
                         !justificativa.trim() ||
                         regra.status_regra === 'suspensa'
                       }
-                      onClick={() => homologar('suspender')}
+                      onClick={() => prepararHomologacao('suspender')}
                       className={botao + ' text-red-700'}
                     >
                       Suspender
@@ -677,7 +807,7 @@ export default function HomologacaoRegras({
                         !justificativa.trim() ||
                         regra.status_regra === 'rascunho'
                       }
-                      onClick={() => homologar('revisar')}
+                      onClick={() => prepararHomologacao('revisar')}
                       className={botao}
                     >
                       Retornar para rascunho
@@ -688,6 +818,176 @@ export default function HomologacaoRegras({
                 </fieldset>
               )}
 
+
+              {acaoPendente && (
+
+                <div className="space-y-3 rounded-xl
+                  border border-amber-200
+                  bg-amber-50 p-4">
+
+                  <h4 className="font-semibold
+                    text-amber-950">
+
+                    {{
+
+                      aprovar: 'Confirmar homologação',
+
+                      suspender: 'Confirmar suspensão',
+
+                      revisar: 'Retornar para rascunho',
+
+                    }[acaoPendente.acao]}
+
+                  </h4>
+
+                  <p className="break-words
+                    text-sm font-medium">
+
+                    {regra.padrao}
+
+                  </p>
+
+                  <p className="text-sm text-amber-900">
+
+                    A regra possui alcance por
+                    instituição bancária, não apenas
+                    pela conta ou período desta sessão.
+
+                  </p>
+
+                  {acaoPendente.acao === 'aprovar' && (
+
+                    <p className="text-sm">
+
+                      Classificação automática:
+
+                      {' '}
+
+                      <strong>
+
+                        {automatico
+                          ? 'Autorizada'
+                          : 'Não autorizada'}
+
+                      </strong>
+
+                    </p>
+
+                  )}
+
+                  <div className="rounded-lg
+                    bg-white p-3">
+
+                    <p className="mb-1 text-xs
+                      font-medium text-slate-500">
+
+                      Justificativa
+
+                    </p>
+
+                    <p className="whitespace-pre-wrap
+                      break-words text-sm">
+
+                      {justificativa}
+
+                    </p>
+
+                  </div>
+
+                  {acaoPendente.contexto !==
+                    contextoRegra && (
+
+                    <p role="alert"
+                      className="text-sm text-red-800">
+
+                      O contexto foi alterado.
+                      Cancele e revise novamente.
+
+                    </p>
+
+                  )}
+
+                  <div className="flex flex-wrap gap-2">
+
+                    <button type="button"
+
+                      className={botao}
+
+                      disabled={ocupado}
+
+                      onClick={() =>
+                        setAcaoPendente(null)
+                      }
+
+                    >
+
+                      Cancelar confirmação
+
+                    </button>
+
+                    <button type="button"
+
+                      className={botao + (
+
+                        acaoPendente.acao === 'suspender'
+
+                          ? ' bg-red-700 text-white'
+
+                          : ' bg-[#00365e] text-white'
+
+                      )}
+
+                      disabled={
+
+                        ocupado ||
+                        requerAtualizacao ||
+                        !administrador ||
+                        !regraNoEscopo ||
+                        acaoPendente.contexto !==
+                          contextoRegra
+
+                      }
+
+                      onClick={() =>
+                        homologar(acaoPendente.acao)
+                      }
+
+                    >
+
+                      Confirmar operação
+
+                    </button>
+
+                  </div>
+
+                </div>
+
+              )}
+
+              {erro && (
+
+                <p role="alert"
+                  className="rounded-lg bg-red-50
+                    p-3 text-sm text-red-800">
+
+                  {erro}
+
+                </p>
+
+              )}
+
+              {requerAtualizacao && (
+
+                <p className="rounded-lg
+                  bg-amber-50 p-3 text-sm">
+
+                  Feche o modal e atualize a lista
+                  de regras antes de tentar novamente.
+
+                </p>
+
+              )}
+
               {ocupado && (
                 <p className="flex items-center gap-2 text-sm">
                   <Loader2 size={16} className="animate-spin"/>
@@ -696,11 +996,16 @@ export default function HomologacaoRegras({
               )}
 
             </div>
+
+            </ModalOperacional>
+
           )}
 
         </>
+
       )}
 
     </section>
+
   );
 }
