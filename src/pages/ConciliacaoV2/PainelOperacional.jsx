@@ -165,11 +165,228 @@ function Indicador({ titulo, valor }) {
   );
 }
 
-function useRegistros(sessao, tipo, atualizacao) {
+
+// UX-12: filtros monetarios da conciliacao manual.
+// Valores informados em reais, com precisao de centavos.
+
+function interpretarValorFiltro(valor) {
+
+  const bruto = String(valor ?? '').trim();
+
+  if (!bruto) return null;
+
+  let normalizado = bruto;
+
+  if (bruto.includes(',')) {
+
+    if (
+      !/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/
+        .test(bruto)
+    ) return null;
+
+    normalizado = bruto
+      .replace(/\./g, '')
+      .replace(',', '.');
+
+  } else if (
+    /^\d{1,3}(?:\.\d{3})+$/.test(bruto)
+  ) {
+
+    normalizado = bruto.replace(/\./g, '');
+
+  }
+
+  if (!/^\d+(?:\.\d{1,2})?$/.test(normalizado)) {
+    return null;
+  }
+
+  const resultado = centavos(normalizado);
+
+  return (
+    Number.isSafeInteger(resultado) &&
+    resultado >= 0
+  ) ? resultado : null;
+
+}
+
+
+function prepararFiltroValor(modo, valor, limite) {
+
+  if (!modo) {
+
+    return {
+      filtro: null,
+      erro: '',
+    };
+
+  }
+
+  const primeiro = interpretarValorFiltro(valor);
+
+  const segundo = interpretarValorFiltro(limite);
+
+  if (primeiro === null) {
+
+    return {
+      filtro: null,
+      erro: 'Informe um valor monetário válido.',
+    };
+
+  }
+
+  if (modo === 'entre') {
+
+    if (segundo === null) {
+
+      return {
+        filtro: null,
+        erro: 'Informe o valor máximo.',
+      };
+
+    }
+
+    if (segundo < primeiro) {
+
+      return {
+        filtro: null,
+        erro: 'O valor máximo deve ser maior ou igual ao mínimo.',
+      };
+
+    }
+
+  }
+
+  return {
+
+    filtro: {
+      modo,
+      minimo: primeiro,
+      maximo: modo === 'entre'
+        ? segundo
+        : null,
+    },
+
+    erro: '',
+
+  };
+
+}
+
+
+function aplicarFiltroValor(
+  query,
+  extrato,
+  filtro
+) {
+
+  if (!filtro) return query;
+
+  const coluna = extrato
+    ? 'valor_original'
+    : 'valor_pago';
+
+  const decimal = numero =>
+    (numero / 100).toFixed(2);
+
+  const minimo = decimal(filtro.minimo);
+
+  const negativo = decimal(-filtro.minimo);
+
+  const maximo = filtro.maximo === null
+    ? null
+    : decimal(filtro.maximo);
+
+  const maximoNegativo = filtro.maximo === null
+    ? null
+    : decimal(-filtro.maximo);
+
+  if (!extrato) {
+
+    switch (filtro.modo) {
+
+      case 'exato':
+        return query.eq(coluna, minimo);
+
+      case 'entre':
+        return query
+          .gte(coluna, minimo)
+          .lte(coluna, maximo);
+
+      case 'menor':
+        return query.lt(coluna, minimo);
+
+      case 'maior':
+        return query.gt(coluna, minimo);
+
+      default:
+        return query;
+
+    }
+
+  }
+
+  // Movimentacoes bancarias podem ter valores
+  // positivos ou negativos.
+  // A pesquisa considera o valor absoluto.
+
+  switch (filtro.modo) {
+
+    case 'exato':
+
+      return query.or(
+        `${coluna}.eq.${minimo},` +
+        `${coluna}.eq.${negativo}`
+      );
+
+    case 'entre':
+
+      return query.or(
+        `and(${coluna}.gte.${minimo},` +
+        `${coluna}.lte.${maximo}),` +
+        `and(${coluna}.gte.${maximoNegativo},` +
+        `${coluna}.lte.${negativo})`
+      );
+
+    case 'menor':
+
+      return query
+        .gt(coluna, negativo)
+        .lt(coluna, minimo);
+
+    case 'maior':
+
+      return query.or(
+        `${coluna}.gt.${minimo},` +
+        `${coluna}.lt.${negativo}`
+      );
+
+    default:
+
+      return query;
+
+  }
+
+}
+
+
+
+function useRegistros(
+  sessao,
+  tipo,
+  atualizacao,
+  filtrosManuais = false
+) {
   const [pagina, setPagina] = useState(0);
   const [busca, setBusca] = useState('');
   const [termo, setTermo] = useState('');
   const [filtro, setFiltro] = useState('');
+
+  const [abaConciliacao, setAbaConciliacao] =
+    useState('nao_conciliados');
+
+  const [filtroValor, setFiltroValor] =
+    useState(null);
+
 
   const [filtroClassificacao, setFiltroClassificacao] =
     useState('');
@@ -241,6 +458,36 @@ function useRegistros(sessao, tipo, atualizacao) {
           );
         }
 
+        if (filtrosManuais) {
+
+          const campoStatus = extrato
+            ? 'status_conciliacao_titulos'
+            : 'status_conciliacao';
+
+          if (abaConciliacao === 'conciliados') {
+
+            query = query.eq(
+              campoStatus,
+              'conciliado'
+            );
+
+          } else {
+
+            query = query.in(
+              campoStatus,
+              ['pendente', 'parcial']
+            );
+
+          }
+
+          query = aplicarFiltroValor(
+            query,
+            extrato,
+            filtroValor
+          );
+
+        }
+
         const { data, error, count } = await query
           .order(campoData, { ascending: true })
           .order(campoId, { ascending: true })
@@ -283,11 +530,54 @@ function useRegistros(sessao, tipo, atualizacao) {
     filtro,
     filtroClassificacao,
     atualizacao,
+    filtrosManuais,
+    abaConciliacao,
+    filtroValor,
   ]);
+
+  useEffect(() => {
+
+    setPagina(0);
+
+  }, [filtrosManuais, sessao.id, sessao.empresa_id]);
+
+  useEffect(() => {
+
+    if (carregando || erro) return;
+
+    const ultimaPagina = Math.max(
+      0,
+      Math.ceil(total / LIMITE) - 1
+    );
+
+    if (pagina > ultimaPagina) {
+      setPagina(ultimaPagina);
+    }
+
+  }, [pagina, total, carregando, erro]);
 
   return {
     pagina, setPagina,
     busca, setBusca,
+
+    abaConciliacao,
+
+    setAbaConciliacao: valor => {
+
+      setPagina(0);
+      setAbaConciliacao(valor);
+
+    },
+
+    filtroValor,
+
+    setFiltroValor: valor => {
+
+      setPagina(0);
+      setFiltroValor(valor);
+
+    },
+
     termo,
     filtro,
     setFiltro: valor => {
@@ -1438,6 +1728,390 @@ function ClassificacaoManual({
   );
 }
 
+
+
+function FiltrosConciliacaoManual({
+  lista,
+  extrato,
+}) {
+
+  const [modo, setModo] = useState(
+    lista.filtroValor?.modo || ''
+  );
+
+  const [valor, setValor] = useState(
+    lista.filtroValor
+      ? (lista.filtroValor.minimo / 100)
+          .toFixed(2).replace('.', ',')
+      : ''
+  );
+
+  const [limite, setLimite] = useState(
+    lista.filtroValor?.maximo != null
+      ? (lista.filtroValor.maximo / 100)
+          .toFixed(2).replace('.', ',')
+      : ''
+  );
+
+  const [erroValor, setErroValor] =
+    useState('');
+
+  const nomeTabela = extrato
+    ? 'movimentações bancárias'
+    : 'títulos pagos';
+
+  function limparValor() {
+
+    setModo('');
+    setValor('');
+    setLimite('');
+    setErroValor('');
+
+    lista.setFiltroValor(null);
+
+  }
+
+  function aplicarValor() {
+
+    const resultado = prepararFiltroValor(
+      modo,
+      valor,
+      limite
+    );
+
+    setErroValor(resultado.erro);
+
+    if (resultado.erro) return;
+
+    lista.setFiltroValor(resultado.filtro);
+
+  }
+
+  const filtroAtivo = lista.filtroValor;
+
+  const rotulos = {
+
+    exato: 'Valor exato',
+    entre: 'Entre',
+    menor: 'Menor que',
+    maior: 'Maior que',
+
+  };
+
+  return (
+
+    <div className="space-y-3 border-t pt-3">
+
+      {/* Sub-abas de conciliacao */}
+
+      <div
+        role="group"
+        aria-label={
+          'Status da conciliação de ' +
+          nomeTabela
+        }
+        className="grid grid-cols-2 gap-1
+          rounded-lg border bg-slate-100 p-1"
+      >
+
+        {[
+          ['conciliados', 'Conciliados'],
+          ['nao_conciliados', 'Não conciliados'],
+        ].map(([id, titulo]) => (
+
+          <button
+            key={id}
+            type="button"
+            aria-pressed={
+              lista.abaConciliacao === id
+            }
+            onClick={() =>
+              lista.setAbaConciliacao(id)
+            }
+            className={
+              'min-h-[40px] rounded-md px-2 ' +
+              'py-2 text-xs font-medium ' +
+              'transition-colors sm:text-sm ' +
+              (
+                lista.abaConciliacao === id
+                  ? 'bg-[#00365e] text-white shadow-sm'
+                  : 'text-slate-600 hover:bg-white'
+              )
+            }
+          >
+
+            {titulo}
+
+          </button>
+
+        ))}
+
+      </div>
+
+      {/* Pesquisa monetaria */}
+
+      <div className="space-y-2">
+
+        <div className="flex items-center
+          justify-between gap-2">
+
+          <span className="text-xs
+            font-medium text-slate-600">
+
+            Filtrar por valor
+
+          </span>
+
+          {filtroAtivo && (
+
+            <button
+              type="button"
+              onClick={limparValor}
+              className="flex items-center gap-1
+                text-xs text-blue-900
+                hover:underline"
+            >
+
+              <Eraser size={13}/>
+
+              Limpar valor
+
+            </button>
+
+          )}
+
+        </div>
+
+        <form
+          className="space-y-2"
+          onSubmit={evento => {
+
+            evento.preventDefault();
+
+            aplicarValor();
+
+          }}
+        >
+
+          <select
+            aria-label={
+              'Tipo de filtro monetário de ' +
+              nomeTabela
+            }
+            className={campo}
+            value={modo}
+            onChange={evento => {
+
+              const proximo =
+                evento.target.value;
+
+              setModo(proximo);
+              setErroValor('');
+
+              if (!proximo) {
+
+                limparValor();
+
+              } else if (proximo !== 'entre') {
+
+                setLimite('');
+
+              }
+
+            }}
+          >
+
+            <option value="">
+              Todos os valores
+            </option>
+
+            <option value="exato">
+              Valor exato
+            </option>
+
+            <option value="entre">
+              Está entre
+            </option>
+
+            <option value="menor">
+              Menor que
+            </option>
+
+            <option value="maior">
+              Maior que
+            </option>
+
+          </select>
+
+          {modo && (
+
+            <div className={
+              'grid gap-2 ' +
+              (
+                modo === 'entre'
+                  ? 'sm:grid-cols-2'
+                  : 'grid-cols-1'
+              )
+            }>
+
+              <label className="space-y-1">
+
+                <span className="text-xs
+                  text-slate-500">
+
+                  {modo === 'entre'
+                    ? 'Valor mínimo (R$)'
+                    : 'Valor (R$)'}
+
+                </span>
+
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  maxLength={24}
+                  value={valor}
+                  placeholder="0,00"
+                  className={campo}
+                  onChange={evento => {
+
+                    setValor(evento.target.value);
+
+                    setErroValor('');
+
+                  }}
+                />
+
+              </label>
+
+              {modo === 'entre' && (
+
+                <label className="space-y-1">
+
+                  <span className="text-xs
+                    text-slate-500">
+
+                    Valor máximo (R$)
+
+                  </span>
+
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    maxLength={24}
+                    value={limite}
+                    placeholder="0,00"
+                    className={campo}
+                    onChange={evento => {
+
+                      setLimite(
+                        evento.target.value
+                      );
+
+                      setErroValor('');
+
+                    }}
+                  />
+
+                </label>
+
+              )}
+
+            </div>
+
+          )}
+
+          {modo && (
+
+            <div className="flex flex-wrap gap-2">
+
+              <button
+                type="submit"
+                className="flex flex-1
+                  items-center justify-center
+                  gap-2 rounded-lg bg-[#00365e]
+                  px-3 py-2.5 text-xs
+                  font-medium text-white"
+              >
+
+                <Search size={15}/>
+
+                Aplicar filtro
+
+              </button>
+
+              <button
+                type="button"
+                onClick={limparValor}
+                className="rounded-lg border
+                  px-3 py-2.5 text-xs
+                  font-medium text-slate-600
+                  hover:bg-slate-50"
+              >
+
+                Limpar
+
+              </button>
+
+            </div>
+
+          )}
+
+        </form>
+
+        {erroValor && (
+
+          <p role="alert"
+            className="rounded-lg bg-red-50
+              p-2 text-xs text-red-700">
+
+            {erroValor}
+
+            {filtroAtivo && (
+              ' O filtro anterior permanece aplicado.'
+            )}
+
+          </p>
+
+        )}
+
+        {filtroAtivo && (
+
+          <div role="status"
+            className="break-words rounded-lg
+              bg-blue-50 px-3 py-2 text-xs
+              font-medium text-blue-900">
+
+            Filtro aplicado:
+
+            {' '}{rotulos[filtroAtivo.modo]}
+
+            {' '}{moeda(
+              filtroAtivo.minimo / 100
+            )}
+
+            {filtroAtivo.modo === 'entre' && (
+
+              ' até ' + moeda(
+                filtroAtivo.maximo / 100
+              )
+
+            )}
+
+          </div>
+
+        )}
+
+      </div>
+
+    </div>
+
+  );
+
+}
+
+
 function ListaFinanceira({
   sessao,
   tipo,
@@ -1447,13 +2121,15 @@ function ListaFinanceira({
   selecaoHabilitada,
   dados,
   onClassificar,
+  filtrosManuais = false,
 }) {
   const extrato = tipo === 'extrato';
 
   const lista = useRegistros(
     sessao,
     tipo,
-    atualizacao
+    atualizacao,
+    filtrosManuais
   );
 
   const Icone = extrato ? Landmark : FileText;
@@ -1580,6 +2256,19 @@ function ListaFinanceira({
             </select>
 
           </div>
+        )}
+
+        {filtrosManuais && (
+
+          <FiltrosConciliacaoManual
+            key={
+              sessao.empresa_id + ':' +
+              sessao.id + ':' + tipo
+            }
+            lista={lista}
+            extrato={extrato}
+          />
+
         )}
 
       </header>
@@ -3703,6 +4392,7 @@ export default function PainelOperacional({
         <ListaFinanceira
           sessao={sessao}
           tipo="extrato"
+          filtrosManuais={conciliacaoManualVisivel}
           atualizacao={atualizacao}
           selecionados={extratosSelecionados}
           onSelecionar={selecionarRegistro}
@@ -3736,6 +4426,7 @@ export default function PainelOperacional({
         <ListaFinanceira
           sessao={sessao}
           tipo="titulo"
+          filtrosManuais={conciliacaoManualVisivel}
           atualizacao={atualizacao}
           selecionados={titulosSelecionados}
           onSelecionar={selecionarRegistro}
